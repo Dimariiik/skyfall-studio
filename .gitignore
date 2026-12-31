@@ -1,0 +1,6 @@
+SkyfallStudio/
+app/Version.cs
+*.exe
+profiles*.json
+backup_*.json
+копия*
