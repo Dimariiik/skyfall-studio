@@ -69,6 +69,7 @@ public class BoardView : FrameworkElement {
         d.DrawRoundedRectangle(Case, Edge, new Rect(0, 0, FullW, FullH), 15, 15); d.DrawRoundedRectangle(Plate, null, new Rect(PX - 9, PY - 9, 794 + 18, 291 + 18), 9, 9);
         if (!Flat) for (int i = 0; i < 38; i++) d.DrawRoundedRectangle(new SolidColorBrush(Look.C(Lift(Side[i]))), i == OverSide ? Hov : null, SideRect(i), 3, 3);
         foreach (var k in Board.Keys) if (Flat) FlatKey(d, k); else LightKey(d, k); Knob(d);
+        if (Board.Mag) { var q = new Rect(PX + 752, PY + 203, 42, 42); d.DrawRoundedRectangle(Brushes.Black, Thin, q, 7, 7); var n = Label(DateTime.Now.ToString("HH:mm"), Bold, 11.5, Look.Hot, 42); d.DrawText(n, new Point(q.X, q.Y + (42 - n.Height) / 2)); }      // экранчик
         if (Hub != null) { var c = HubAt(); d.DrawEllipse(Look.B("#a0101318"), new Pen(Look.Hot, 3), c, 15, 15); d.DrawEllipse(Look.Hot, null, c, 4, 4); }
         d.Pop(); d.Pop();
     }

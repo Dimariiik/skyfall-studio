@@ -103,7 +103,7 @@ public static class Send {
     static readonly Dictionary<int, int> Scans = Make(); static Dictionary<int, int> Make() { var d = new Dictionary<int, int>(); foreach (bool ext in new[] { false, true }) for (int s = 1; s < 0x80; s++) { int h = Main.Hid(s, ext); if (h != 0 && !d.ContainsKey(h)) d[h] = s | (ext ? 0x100 : 0); } return d; }
     public static bool Knows(int hid) { return hid >= 240 && hid <= 244 || hid == 72 || Scans.ContainsKey(hid); }
     static readonly Dictionary<int, int> Consumer = new Dictionary<int, int> { { 0xCD, 0xB3 }, { 0xB5, 0xB0 }, { 0xB6, 0xB1 }, { 0xB7, 0xB2 }, { 0xE9, 0xAF }, { 0xEA, 0xAE }, { 0xE2, 0xAD }, { 0x192, 0xB7 }, { 0x18A, 0xB4 }, { 0x183, 0xB5 }, { 0x223, 0xAC }, { 0x224, 0xA6 }, { 0x225, 0xA7 }, { 0x227, 0xA8 }, { 0x221, 0xAA } };
-    static void One(In i) { SendInput(1, new[] { i }, 40); }
+    static void One(In i) { Pc.Own = Environment.TickCount; SendInput(1, new[] { i }, 40); }
     public static void Key(int hid, bool down) {
         int s; if (hid >= 240) { int n = hid - 240; One(new In { Type = 0, MFlags = n > 2 ? (down ? 0x80 : 0x100) : new[] { 2, 8, 0x20 }[n] << (down ? 0 : 1), Data = n > 2 ? n - 2 : 0 }); return; }
         if (hid == 72) { One(new In { Type = 1, Vk = 0x13, KFlags = down ? 0 : 2 }); return; } if (Scans.TryGetValue(hid, out s)) One(new In { Type = 1, Scan = (ushort)(s & 255), KFlags = 8 | (s >> 8) | (down ? 0 : 2) });

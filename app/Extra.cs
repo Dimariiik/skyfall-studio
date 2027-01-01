@@ -94,11 +94,14 @@ public class Guard {
 
 public static class Pc {
     [StructLayout(LayoutKind.Sequential)] struct Last { public int Size, Tick; } [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref Last l);
-    public static double Idle() { var l = new Last { Size = 8 }; return GetLastInputInfo(ref l) ? unchecked((uint)(Environment.TickCount - l.Tick)) / 1000.0 : 0; }
+    /// Когда макрос сам нажимал клавиши или двигал мышь. Windows считает это делом рук человека, а мы нет.
+    public static volatile int Own; static volatile int person = Environment.TickCount;
+    public static int Person(int last, int own, int before) { return Math.Abs(unchecked(last - own)) <= 40 ? before : last; }
+    public static double Idle() { var l = new Last { Size = 8 }; if (!GetLastInputInfo(ref l)) return 0; person = Own == 0 ? l.Tick : Person(l.Tick, Own, person); return unchecked((uint)(Environment.TickCount - person)) / 1000.0; }
     [DllImport("user32.dll")] public static extern IntPtr RegisterPowerSettingNotification(IntPtr h, ref Guid g, int f);
 
     [StructLayout(LayoutKind.Explicit, Size = 40)] struct Input { [FieldOffset(0)] public int Type; [FieldOffset(8)] public ushort Vk; [FieldOffset(10)] public ushort Scan; [FieldOffset(12)] public int Flags; } [DllImport("user32.dll")] static extern int SendInput(int n, Input[] i, int size);
-    public static void Type(string s) { var o = new List<Input>(); foreach (char c in s) { o.Add(new Input { Type = 1, Scan = c, Flags = 4 }); o.Add(new Input { Type = 1, Scan = c, Flags = 6 }); } if (o.Count > 0) SendInput(o.Count, o.ToArray(), 40); }
+    public static void Type(string s) { var o = new List<Input>(); foreach (char c in s) { o.Add(new Input { Type = 1, Scan = c, Flags = 4 }); o.Add(new Input { Type = 1, Scan = c, Flags = 6 }); } if (o.Count > 0) Own = Environment.TickCount; if (o.Count > 0) SendInput(o.Count, o.ToArray(), 40); }
 
     const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
     public static bool Auto { get { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Run)) return k != null && k.GetValue("SkyfallStudio") != null; } set { using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Run)) if (value) k.SetValue("SkyfallStudio", "\"" + Process.GetCurrentProcess().MainModule.FileName + "\" --tray"); else k.DeleteValue("SkyfallStudio", false); } }

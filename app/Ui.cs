@@ -370,19 +370,32 @@ public class Main : Window {
             if (s.When == "time") { Line(q, s.Text, 66, "Часы и минуты, например 21:30", v => { int m; if (Signal.Clock(v, out m)) s.Text = v.Trim(); else Say("Время пиши так: 21:30"); }); string[] days = { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс" }; for (int i = 0; i < 7; i++) { int n = (i + 1) % 7; Chip(q, days[i], s.Days.Contains(n), () => { s.Days = s.Days.Contains(n) ? s.Days.Where(y => y != n).ToArray() : s.Days.Concat(new[] { n }).ToArray(); Changed(); }).Margin = new Thickness(0, 1, 4, 1); } }
             if (s.When == "every") Num(q, s.Min, 56, 1, 1440, "мин", v => s.Min = v); if (s.When == "idle" || s.When == "back") { Look.Add(q, Look.Text(s.When == "idle" ? "нет дел уже" : "после простоя от", 13, Look.Quiet), 0, 0, 7); Num(q, s.Min, 56, 1, 1440, "мин", v => s.Min = v); }
             var go = Look.Add(box, new WrapPanel(), 0, 7); Look.Add(go, Look.Text("Запустить", 13, Look.Quiet), 0, 0, 9, 4); for (int i = 0; i < P.Macros.Count; i++) { int n = i; Chip(go, P.Macros[i].Name, s.Macro == i, () => { s.Macro = n; Changed(); }).Margin = new Thickness(0, 0, 6, 4); } if (s.Macro < 0 && P.Macros.Count > 0) Look.Add(go, Look.Text("выбери макрос", 13, Look.Hot), 4, 0, 0, 4);
+            string end; if (Signal.Ends.TryGetValue(s.When, out end)) { var till = Look.Add(box, new WrapPanel()); Check(till, "Остановить макрос, когда " + end, s.Until, null, () => { s.Until = !s.Until; Changed(); }); }
+            var test = Look.Add(box, new WrapPanel()); if (s.Macro >= 0 && s.Macro < P.Macros.Count) Chip(test, "Проверить сейчас", false, () => { string key = "событие " + P.Id + " " + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(s); Player r; EventMacro(P, s, !(players.TryGetValue(key, out r) && r.Alive)); }).ToolTip = "Запустить макрос так, как это сделает событие. Ещё раз: остановить";
             if (s.When != "preset") { var only = Look.Add(box, new WrapPanel()); Check(only, "Только пока выбран этот пресет", s.Here, null, () => { s.Here = !s.Here; Changed(); }); }
         }
         Head(side, "Добавить событие"); string group = null; WrapPanel w = null; foreach (var x in Signal.Kinds) { var k = x; if (k[3] != group) { group = k[3]; Note(side, group, 6); w = Look.Add(side, new WrapPanel()); } var b = Tile(w, i => Icons.Glyph(k[2], 14, Look.Hot), k[1], null, false, () => { var s = Signal.Make(k[0]); if (P.Macros.Count == 1) s.Macro = 0; P.Events.Add(s); Changed(); }); b.Tag = b.BorderBrush = Look.Line; }
     }
-    /// Раз в секунду смотрит на компьютер и запускает макросы. Список программ берёт, только если он кому-то нужен.
+    /// Раз в секунду смотрит на компьютер и запускает макросы.
     void Watch() {
-        Signal.State was = null; var begin = DateTime.Now;
+        Signal.State was = null;
         while (!stop) {
-            var now = new Signal.State { Time = DateTime.Now, Idle = Pc.Idle(), Link = link != null }; List<Full> all; lock (gate) { now.Preset = P.Id; all = data.Profiles.ToList(); } now.Front = Front(); try { if (all.Any(p => p.Events.ToArray().Any(s => s.On && (s.When == "open" || s.When == "close")))) foreach (var x in Process.GetProcesses()) using (x) now.Apps.Add(x.ProcessName); else if (was != null) now.Apps = was.Apps; } catch (InvalidOperationException) { }
-            var old = was; if (old != null && old.Apps.Count == 0) old.Apps = now.Apps;                              // список только что понадобился: всё, что уже открыто, событием не считаем
-            foreach (var x in all) { var p = x; var list = p.Events.ToArray(); for (int i = 0; i < list.Length; i++) { var s = list[i]; if (s.Here && p.Id != now.Preset || !s.Fired(old, now, begin, p.Id)) continue; string key = "событие " + p.Id + " " + i; Dispatcher.BeginInvoke(new Action(() => { if (rec == null) RunMacro(p, s.Macro, key, -1, new int[0]); })); } }
-            was = now; for (int i = 0; i < 10 && !stop; i++) Thread.Sleep(100);
+            try {
+                List<Full> all; string cur; lock (gate) { cur = P.Id; all = data.Profiles.ToList(); } var u = link as UsbKeyboard; bool cable = link != null && (u == null || !u.Air);
+                var now = Signal.Look(was, all.Any(p => p.Events.ToArray().Any(s => s.On && (s.When == "open" || s.When == "close"))), Front(), cur, cable, Pc.Idle(), DateTime.Now);
+                foreach (var x in all) foreach (var y in x.Events.ToArray()) {
+                    var p = x; var s = y; bool go = s.Fired(was, now, p.Id) && !(s.Here && p.Id != now.Preset), over = s.Over(was, now, p.Id); if (!go && !over) continue;
+                    Dispatcher.BeginInvoke(new Action(() => { if (rec == null) EventMacro(p, s, go); }));
+                }
+                was = now;
+            } catch (InvalidOperationException) { }                                            // список событий меняли в эту же секунду: посмотрим в следующую
+            for (int i = 0; i < 10 && !stop; i++) Thread.Sleep(100);
         }
+    }
+    /// Макрос от события. Если он ещё идёт, второй раз не запускаем и не останавливаем. go false: повод закончился.
+    void EventMacro(Full p, Signal s, bool go) {
+        string key = "событие " + p.Id + " " + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(s); Player r; bool on = players.TryGetValue(key, out r) && r.Alive; if (!go) { if (on) r.Stop(); return; }
+        if (on || s.Macro < 0 || s.Macro >= p.Macros.Count) return; RunMacro(p, s.Macro, key, -1, new int[0]); Say("Событие «" + Signal.Kind(s.When)[1].ToLower() + "»: запущен макрос «" + p.Macros[s.Macro].Name + "»");
     }
 
     // ---- запуск
@@ -641,6 +654,7 @@ public class Main : Window {
         var key = m ?? new byte[0]; if (want == null || !want.SequenceEqual(key)) { want = key; since = now; }
         if (now - since > .3 && (sent == null || !sent.SequenceEqual(key))) { Strips.Apply(link, m, CopyDir); sent = key; }
     }
+    readonly GamePreset auto = new GamePreset();
     void Run() {
         var w = Stopwatch.StartNew(); double last = 0, find = 0, game = 0, lit = 1, fell = -9, since = 0; bool fine = false; byte[] want = null, sent = null;
         while (!stop) {
@@ -648,7 +662,7 @@ public class Main : Window {
             if (link == null && now >= find) { find = now + 2; link = Smoke ? new FakeKeyboard() : UsbKeyboard.Find(data.Model == "MAG") as IMemory; var u = link as UsbKeyboard; if (u != null) { Board.Use(u.Id); magNow = null; int id = u.Id; Dispatcher.BeginInvoke(new Action(() => { Model(id); onScreen.Clear(); if (Board.Mag) { MagRead(); if (data.Clock && link is UsbKeyboard && !((UsbKeyboard)link).Air) jobs.Enqueue(() => Tft.Clock(link, DateTime.Now)); } })); } Say(link != null ? Board.Title + " на связи" + (u != null && u.Air ? " без провода, заряд " + u.Battery + "%" : "") + (u != null && !u.Lives ? ", живых цветов нет, работает «Сохранить»" : "") : UsbKeyboard.Stranger != 0 ? "Эту модель HATOR программа пока не знает, номер " + UsbKeyboard.Stranger : UsbKeyboard.Asleep ? "Клавиатура спит или выключена, нажми на ней любую клавишу" : "Подключи клавиатуру кабелем или вставь донгл"); }
             var air = link as UsbKeyboard; if (air != null && !air.Air) air = null; if (air != null && now >= find) { find = now + 2; if (UsbKeyboard.Cable) { air.Close(); link = null; sent = null; find = now; continue; } }      // воткнули кабель: переходим на него
             if (wish != null && link is UsbKeyboard && calib == 0) { ((UsbKeyboard)link).Close(); link = null; sent = null; find = now; wish = null; continue; }
-            if (now > game) { game = now + 1; var g = Front(); int i; lock (gate) i = data.Profiles.FindIndex(p => p.Game != "" && string.Equals(p.Game.Replace(".exe", ""), g, StringComparison.OrdinalIgnoreCase)); if (i >= 0 && i != data.Current) Dispatcher.BeginInvoke(new Action(() => { if (rec == null && i < data.Profiles.Count) Switch(i); })); }
+            if (now > game) { game = now + 1; var g = Front(); string go; lock (gate) go = auto.Next(data.Profiles.Select(p => new[] { p.Id, p.Game }).ToList(), P.Id, g, now); if (go != null) Dispatcher.BeginInvoke(new Action(() => { int i = data.Profiles.FindIndex(p => p.Id == go); if (rec == null && i >= 0) Switch(i); })); }
             Rgb[] f, s; lock (gate) { f = engine.Frame(P, dt, true); s = SideColors(P, engine); }
             bool dark = data.Dark && screenOff || data.Idle > 0 && Pc.Idle() > data.Idle * 60; lit = Math.Max(0, Math.Min(1, lit + (dark ? -dt : dt * 3))); if (lit < 1) for (int i = 0; i < f.Length; i++) f[i] = new Rgb(f[i].R * lit, f[i].G * lit, f[i].B * lit); view.Leds = f; view.Side = s;
             int sentRow = 0; if (link != null) { Action job; try { if (calib != 0) Calibrate(link); else { if (air != null) { if (data.AirLive && air.Lives && Pc.Idle() < 60) sentRow = air.Step(Live.Packets(Board.Order(Live.Visible(f))), now); } else if (!(link is UsbKeyboard) || ((UsbKeyboard)link).Lives) SendFrame(link, f); Side(now, s, ref want, ref sent, ref since); } while (jobs.TryDequeue(out job)) job(); } catch (IOException e) { Say(e.Message); breaks++; if (calib != 0) { calib = 0; Dispatcher.BeginInvoke(new Action(Draw)); } ((UsbKeyboard)link).Close(); link = null; sent = null; find = now - fell > 5 ? now : now + 2; fell = now; } }   // первый обрыв: сразу обратно
