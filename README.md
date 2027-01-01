@@ -68,7 +68,7 @@ powershell -ExecutionPolicy Bypass -File app\build.ps1
 
 Готовый exe появится в папке `SkyfallStudio`. Проверки на имитации клавиатуры: `"Skyfall Studio vN.exe" --test <папка>`.
 
-Что в какой версии: [app/Версии.txt](app/Версии.txt)
+Как делается программа: [девлог](DEVLOG.md). Коротко, что в какой версии: [app/Версии.txt](app/Версии.txt)
 
 ## Лицензия
 
