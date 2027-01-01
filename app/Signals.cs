@@ -17,11 +17,15 @@ public class Signal {
     /// Until: остановить макрос, когда повод закончился. Since: с какого момента считаем минуты, Last: когда срабатывало, в файл не пишутся.
     [System.Web.Script.Serialization.ScriptIgnore] public DateTime Since, Last; [System.Web.Script.Serialization.ScriptIgnore] public int Every;
     public static readonly string[][] Kinds = {                                         // вид, фраза, значок, раздел
+        new[]{"whileopen","Пока программа открыта","\uE7B3","Программы"}, new[]{"whilefront","Пока я в этой программе","\uE7F4","Программы"},
         new[]{"open","Запустилась программа","\uE768","Программы"}, new[]{"close","Закрылась программа","\uE711","Программы"}, new[]{"front","Программа вышла на передний план","\uE8A7","Программы"},
         new[]{"time","Наступило время","\uE823","Время"}, new[]{"every","Каждые несколько минут","\uE72C","Время"}, new[]{"idle","Я отошёл от компьютера","\uE708","Время"}, new[]{"back","Я вернулся","\uE706","Время"},
         new[]{"start","Запустилась Skyfall Studio","\uE7E8","Клавиатура"}, new[]{"link","Клавиатура подключилась кабелем","\uE765","Клавиатура"}, new[]{"preset","Включился этот пресет","\uE8AB","Клавиатура"} };
     public static string[] Kind(string w) { return Kinds.FirstOrDefault(k => k[0] == w); }
-    public bool App { get { return When == "open" || When == "close" || When == "front"; } }
+    /// Длится, а не случается: макрос держится всё время, пока это правда.
+    [System.Web.Script.Serialization.ScriptIgnore] public bool While { get { return When == "whileopen" || When == "whilefront"; } }
+    public bool Active(State now, string owner) { string a = Exe(Text); return While && On && Macro >= 0 && a != "" && !(Here && now.Preset != owner) && (When == "whileopen" ? now.Apps.Contains(a) : Same(now.Front, a)); }
+    public bool App { get { return While || When == "open" || When == "close" || When == "front"; } }
     public static Signal Make(string w) { return new Signal { When = w, Text = w == "time" ? "09:00" : "", Min = w == "every" ? 30 : 5 }; }
     public static bool Clock(string s, out int minutes) { TimeSpan t; minutes = 0; if (!TimeSpan.TryParseExact((s ?? "").Trim(), new[] { "h\\:mm", "hh\\:mm" }, null, out t)) return false; minutes = (int)t.TotalMinutes; return minutes < 1440; }
     public bool Good(int macros) { int m; return Kind(When) != null && Text != null && Text.Length < 300 && Macro >= -1 && Macro < macros && Min >= 1 && Min <= 1440 && Days != null && Days.All(d => d >= 0 && d < 7) && (When != "time" || Clock(Text, out m)); }
@@ -42,7 +46,7 @@ public class Signal {
         switch (When) { case "open": return !now.Apps.Contains(a) && was.Apps.Contains(a); case "front": return !Same(now.Front, a) && Same(was.Front, a); case "idle": return was.Idle >= Min * 60 && now.Idle < Min * 60; case "link": return !now.Link && was.Link; case "preset": return now.Preset != owner && was.Preset == owner; } return false;
     }
     static bool Same(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
-    static string Exe(string s) { s = s.Trim().Trim('"'); int i = s.LastIndexOfAny(new[] { '\\', '/' }); s = s.Substring(i + 1); return s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? s.Substring(0, s.Length - 4) : s; }
+    public static string Exe(string s) { s = s.Trim().Trim('"'); int i = s.LastIndexOfAny(new[] { '\\', '/' }); s = s.Substring(i + 1); return s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? s.Substring(0, s.Length - 4) : s; }
     /// Случилось ли событие между двумя взглядами. was равно null: программа только что запустилась. owner: чей это пресет.
     public bool Fired(State was, State now, string owner) {
         if (!On || Macro < 0) { Since = DateTime.MinValue; return false; } if (Since == DateTime.MinValue || Every != Min) { Since = now.Time; Every = Min; } if (was == null) return When == "start"; string a = App ? Exe(Text) : ""; if (App && a == "") return false; int m;

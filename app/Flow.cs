@@ -12,14 +12,14 @@ public class Step { public int Hid, Wait; public bool Down; }
 /// Один блок. Какие поля нужны, зависит от вида.
 public class Node {
     public string T = "wait", Code = "0,0,4,0", Text = "", Arg = ""; public int Ms = 30, Rnd, N = 1, X, Y; public bool Off, Show, Hold, Endless;
-    public List<int> Keys = new List<int>(), Path = new List<int>(); public List<Node> Body = new List<Node>();                   // Path: тройки dx, dy, мс; Keys: какие клавиши красить, 0: та, что запустила макрос, пусто: все; N у цвета: 0 до конца макроса, 1 на Ms, 2 пока не вернут
+    public List<int> Keys = new List<int>(), Path = new List<int>(); public List<Node> Body = new List<Node>();                   // Path: тройки dx, dy, мс; Keys: какие клавиши красить, 0: та, что запустила макрос, пусто: все; N у цвета: 0 до конца макроса, 1 на Ms, 2 пока не вернут, 3 пока нажата клавиша макроса; Arg у «Пока»: own клавиша макроса, key клавиши из Code, open или front программа из Text
     public static readonly string[][] Kinds = {                                         // вид, название, значок, цвет, раздел
         new[]{"key","Нажать","\uE765","#f2c100","Клавиши и мышь"}, new[]{"down","Зажать","\uE74B","#f2c100","Клавиши и мышь"}, new[]{"up","Отпустить","\uE74A","#f2c100","Клавиши и мышь"}, new[]{"wheel","Колесо мыши","\uE962","#58c26a","Клавиши и мышь"}, new[]{"path","Движение мыши","\uE7C2","#58c26a","Клавиши и мышь"}, new[]{"goto","Курсор в точку","\uE81D","#58c26a","Клавиши и мышь"}, new[]{"text","Напечатать текст","\uE8D2","#b98cff","Клавиши и мышь"},
-        new[]{"wait","Пауза","\uE916","#6fa8dc","Порядок"}, new[]{"loop","Цикл","\uE8EE","#e05ca0","Порядок"}, new[]{"ifwin","Если открыта программа","\uE8B2","#e05ca0","Порядок"}, new[]{"stop","Остановить макрос","\uE71A","#e5534b","Порядок"},
+        new[]{"wait","Пауза","\uE916","#6fa8dc","Порядок"}, new[]{"loop","Цикл","\uE8EE","#e05ca0","Порядок"}, new[]{"while","Пока","\uE895","#e05ca0","Порядок"}, new[]{"ifwin","Если открыта программа","\uE8B2","#e05ca0","Порядок"}, new[]{"stop","Остановить макрос","\uE71A","#e5534b","Порядок"},
         new[]{"run","Открыть программу или файл","\uE8A7","#ff8a3d","Компьютер"}, new[]{"cmd","Команда консоли","\uE756","#ff8a3d","Компьютер"}, new[]{"light","Цвет клавиш","\uE790","#f2c100","Подсветка"}, new[]{"unlight","Вернуть обычный цвет","\uE7A7","#f2c100","Подсветка"}, new[]{"preset","Сменить пресет","\uE8AB","#4fc3c3","Подсветка"}, new[]{"picture","Картинка на экранчике","\uE7F4","#f2c100","Подсветка"} };
     public static string[] Kind(string t) { return Kinds.FirstOrDefault(k => k[0] == t); }
-    public bool Box { get { return T == "loop" || T == "ifwin"; } }
-    public static Node Make(string t) { return new Node { T = t, Ms = t == "wait" ? 100 : t == "path" ? 100 : t == "light" ? 400 : 30, N = t == "loop" ? 3 : t == "light" ? 0 : 1, Text = t == "light" ? "#ff0000" : "", Keys = t == "light" ? new List<int> { 0 } : new List<int>() }; }
+    public bool Box { get { return T == "loop" || T == "ifwin" || T == "while"; } }
+    public static Node Make(string t) { return new Node { T = t, Ms = t == "wait" ? 100 : t == "path" ? 100 : t == "light" ? 400 : 30, N = t == "loop" ? 3 : t == "light" ? 0 : 1, Text = t == "light" ? "#ff0000" : "", Arg = t == "while" ? "own" : "", Keys = t == "light" ? new List<int> { 0 } : new List<int>() }; }
     public Node Copy() { var n = (Node)MemberwiseClone(); n.Path = new List<int>(Path); n.Keys = new List<int>(Keys); n.Body = Body.Select(b => b.Copy()).ToList(); return n; }
     public void Fix() { Code = Code ?? ""; Text = Text ?? ""; Arg = Arg ?? ""; Path = Path ?? new List<int>(); Keys = Keys ?? new List<int>(); Body = Body ?? new List<Node>(); foreach (var b in Body) if (b != null) b.Fix(); }
     /// Какие клавиши нажимает блок, по порядку. null: это не клавиша клавиатуры или мыши.
@@ -27,6 +27,7 @@ public class Node {
     public static int Count(List<Node> l) { return l.Sum(n => 1 + Count(n.Body)); }
     public bool Good(int depth) {
         if (Kind(T) == null || depth > 8 || Ms < 0 || Ms > 600000 || Rnd < 0 || Rnd > 600000 || N < -1000 || N > 100000 || Path.Count % 3 != 0 || Path.Count > 30000 || Text.Length > 4000 || Arg.Length > 4000 || !Box && Body.Count > 0 || Keys.Count > 120 || Keys.Any(h => h != 0 && !Board.Keys.Any(k => k.Hid == h))) return false; if (T == "picture" && (N < 1 || N > Tft.Places)) return false; if (T == "light" && !System.Text.RegularExpressions.Regex.IsMatch(Text, "^#[0-9a-fA-F]{6}$")) return false;
+        if (T == "while" && (Array.IndexOf(new[] { "own", "key", "open", "front" }, Arg) < 0 || Arg == "key" && (Hids() == null || Hids().Length == 0))) return false;
         if ((T == "key" || T == "down" || T == "up") && (Code == Bind.Off || Bind.MacroIndex(Code) >= 0 || !Bind.Valid(Code))) return false; return Body.All(b => b != null && b.Good(depth + 1));
     }
     /// Запуск программ из чужого файла выключаем: пусть человек сначала посмотрит.
@@ -71,8 +72,12 @@ public class Macro {
         }
         return null;
     }
+    /// Только цвет и порядок: такой макрос можно спокойно запустить заново, если его поправили.
+    public bool Calm() { Func<List<Node>, bool> f = null; f = l => l.All(n => (n.T == "light" || n.T == "unlight" || n.T == "wait" || n.Box) && f(n.Body)); return f(Nodes); }
+    /// Красит только «клавишу макроса». У события такой клавиши нет, и ничего не загорится.
+    public bool NoKeys() { Func<List<Node>, bool> f = null; f = l => l.Any(n => !n.Off && (n.T == "light" && n.Keys.Count == 1 && n.Keys[0] == 0 || f(n.Body))); return f(Nodes); }
     public bool InBoard { get { return Steps.Count > 0; } }
-    public bool HasEndless() { Func<List<Node>, bool> f = null; f = l => l.Any(n => !n.Off && (n.T == "loop" && n.Endless || f(n.Body))); return f(Nodes); }
+    public bool HasEndless() { Func<List<Node>, bool> f = null; f = l => l.Any(n => !n.Off && (n.T == "loop" && n.Endless || n.T == "while" || f(n.Body))); return f(Nodes); }
 }
 
 /// Одно записанное событие.
@@ -118,13 +123,13 @@ public class Player {
     [DllImport("winmm.dll")] static extern int timeBeginPeriod(int n); [DllImport("winmm.dll")] static extern int timeEndPeriod(int n);
     class Halt : Exception { }
     readonly ManualResetEvent halt = new ManualResetEvent(false); readonly List<string> held = new List<string>(); readonly Random rnd = new Random(); Thread th;
-    public string Dir = ""; public Action<string> Preset = s => { }, Fail = s => { }; public Func<string> Front = () => ""; public int[] Origin = new int[0]; public Action<int[], Rgb, int> Light = (k, c, ms) => { }; public Action<int[]> Dim = k => { }; public Action<string, int> Picture = (f, p) => { }; readonly List<int[]> lit = new List<int[]>(); public Action<string> Sink;       // Sink: для проверок, вместо настоящих действий
+    public string Dir = ""; public Action<string> Preset = s => { }, Fail = s => { }; public Func<string> Front = () => ""; public int[] Origin = new int[0]; public Action<int[], Rgb, int> Light = (k, c, ms) => { }; public Action<int[]> Dim = k => { }; public Action<string, int> Picture = (f, p) => { }; readonly HashSet<Node> lit = new HashSet<Node>(); public bool Keep; public Func<bool> Own = () => false; public Func<int, bool> Down = h => false; public Func<string, bool> Open = s => false; public Action<string> Sink;       // Sink: для проверок, вместо настоящих действий; Keep: после последнего блока не заканчивать, пока не остановят; Own: нажата ли клавиша макроса
     public bool Alive { get { return th != null && th.IsAlive; } }
     public void Stop() { halt.Set(); } public void Join(int ms) { if (th != null) th.Join(ms); }
     /// times: сколько раз, 0: пока не остановят.
     public void Start(List<Node> nodes, int times) {
         var copy = nodes.Select(n => n.Copy()).ToList(); th = new Thread(() => {
-            timeBeginPeriod(1); try { for (int i = 0; times == 0 || i < times; i++) { Do(copy); Sleep(1); } } catch (Halt) { } catch (Exception e) { Fail(e.Message); } finally { for (int i = held.Count - 1; i >= 0; i--) Press(held[i], false); foreach (var k in lit) Dim(k); timeEndPeriod(1); }
+            timeBeginPeriod(1); try { for (int i = 0; times == 0 || i < times; i++) { Do(copy); Sleep(1); } if (Keep) halt.WaitOne(); else while (lit.Any(n => n.N == 3) && Own()) Sleep(1); } catch (Halt) { } catch (Exception e) { Fail(e.Message); } finally { for (int i = held.Count - 1; i >= 0; i--) Press(held[i], false); foreach (var n in lit) Dim(Who(n)); timeEndPeriod(1); }
         }) { IsBackground = true }; th.Start();
     }
     void Sleep(int ms) { if (Sink != null) { if (ms > 1) Sink("p" + ms); ms = Math.Min(ms, 1); } if (halt.WaitOne(ms)) throw new Halt(); }
@@ -146,8 +151,9 @@ public class Player {
                 case "goto": if (Sink != null) Sink("точка" + n.X + "," + n.Y); else Send.SetCursorPos(n.X, n.Y); Sleep(5); break;
                 case "text": if (Sink != null) Sink("т:" + n.Text); else foreach (char c in n.Text.Replace("\r", "")) { if (c == '\n') { Send.Key(40, true); Sleep(15); Send.Key(40, false); } else Pc.Type(c.ToString()); Sleep(4); } break;
                 case "loop": for (int i = 0; n.Endless || i < n.N; i++) { Do(n.Body); Sleep(1); } break;
+                case "while": n.Y = 0; while (True(n)) { Do(n.Body); Sleep(1); if (Sink == null) Sleep(9); } break;
                 case "ifwin": if (string.Equals(Front(), System.IO.Path.GetFileNameWithoutExtension(n.Text.Trim()), StringComparison.OrdinalIgnoreCase)) Do(n.Body); break;
-                case "light": var who = Who(n); if (who != null && who.Length == 0) break; Light(who, Rgb.Parse(n.Text), n.N == 1 ? Math.Max(20, n.Ms) : 0); if (n.N == 0) lit.Add(who); break;
+                case "light": var who = Who(n); if (who != null && who.Length == 0) break; Light(who, Rgb.Parse(n.Text), n.N == 1 ? Math.Max(20, n.Ms) : 0); if (n.N == 0 || n.N == 3 || Keep && n.N == 2) lit.Add(n); break;
                 case "unlight": Dim(Who(n)); break;
                 case "preset": Preset(n.Text); break;
                 case "picture": if (n.Text.Trim() == "") break; if (Sink != null) { Sink("picture:" + n.Text + ":" + n.N); break; } Picture(n.Text.Trim(), n.N - 1); break;
@@ -155,6 +161,11 @@ public class Player {
                 case "run": case "cmd": if (n.Text.Trim() == "") break; if (Sink != null) { Sink(n.T + ":" + n.Text); break; } Launch(n); break;
             }
         }
+    }
+    /// Условие блока «Пока». На программы смотрим пять раз в секунду, X и Y у этого блока свободны: там время и ответ.
+    bool True(Node n) {
+        if (n.Arg == "own") return Own(); if (n.Arg == "key") return n.Hids().All(h => Down(h)); string a = Signal.Exe(n.Text); if (a == "") return false;
+        if (n.Y == 0 || unchecked(Environment.TickCount - n.X) > 200) { n.X = Environment.TickCount; n.Y = (n.Arg == "open" ? Open(a) : string.Equals(Front(), a, StringComparison.OrdinalIgnoreCase)) ? 1 : 2; } return n.Y == 1;
     }
     /// null: вся клавиатура. 0 в списке: клавиша, с которой запустили.
     int[] Who(Node n) { return n.Keys.Count == 0 ? null : n.Keys.SelectMany(k => k == 0 ? Origin : new[] { k }).Distinct().ToArray(); }
