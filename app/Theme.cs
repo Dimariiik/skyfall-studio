@@ -47,7 +47,7 @@ public static class Theme {
 
 /// Схема клавиатуры. Обычный вид показывает свет, плоский (вкладка «Клавиши») показывает назначения.
 public class BoardView : FrameworkElement {
-    public Rgb[] Leds = new Rgb[Live.Leds], Side = new Rgb[38]; public Dictionary<string, string> Binds = new Dictionary<string, string>(); public HKey Chosen, Over; public List<string> Picked; public int OverSide = -1; public bool Flat; public Func<HKey, bool> Locked = k => false; public Func<HKey, string> Mark; public Layer Hub; bool hub;
+    public Rgb[] Leds = new Rgb[Live.Leds], Side = new Rgb[38]; public Dictionary<string, string> Binds = new Dictionary<string, string>(); public HKey Chosen, Over; public List<string> Picked; public int OverSide = -1; public bool Flat; public Func<HKey, bool> Locked = k => false; public Func<HKey, string> Mark, Tip; ToolTip tip; System.Windows.Threading.DispatcherTimer wait; public Layer Hub; bool hub;
     public event Action HubDone; public event Action<HKey, int, bool> Touch;              // клавиша, точка полоски, стереть
     const double PX = 46, PY = 26, FullW = 794 + 2 * PX, FullH = 291 + 2 * PY, KX = PX + 773, KY = PY + 29, KR = 25;
     static readonly Typeface Face = new Typeface("Segoe UI"), Bold = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -103,12 +103,20 @@ public class BoardView : FrameworkElement {
         foreach (var k in Board.Keys) { var r = KeyRect(k); r.Inflate(2, 2); if (r.Contains(p)) { key = k; return; } } if (Flat) return;
         for (int i = 0; i < 38; i++) { var r = SideRect(i); r.Inflate(7, 1); if (r.Contains(p)) { side = i; return; } }
     }
+    /// Подсказка в стиле программы.
+    public ToolTip TipBox(string s) { return new ToolTip { Style = TryFindResource(typeof(ToolTip)) as Style, Content = new TextBlock { Text = s, TextWrapping = TextWrapping.Wrap, MaxWidth = 340, LineHeight = 18 }, PlacementTarget = this, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, VerticalOffset = 5 }; }
+    void HideTip() { if (wait != null) wait.Stop(); if (tip != null) { tip.IsOpen = false; tip = null; } }
+    /// Навели на клавишу: чуть подождать и показать под ней, что она делает.
+    void ShowTip(HKey k) {
+        HideTip(); string s = k == null || Tip == null ? null : Tip(k); if (s == null) return; if (wait == null) { wait = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) }; wait.Tick += (o, e) => { wait.Stop(); if (tip != null && IsMouseOver) tip.IsOpen = true; }; }
+        var r = k.Hid > 2000 ? new Rect(KX - KR, KY - KR, 2 * KR, 2 * KR) : KeyRect(k); tip = TipBox(s); tip.PlacementRectangle = new Rect(Origin.X + r.X * Scale, Origin.Y + r.Y * Scale, r.Width * Scale, r.Height * Scale); wait.Start();
+    }
     protected override void OnMouseMove(MouseEventArgs e) {
         if (hub) { var h = In(e); Hub.CX = Math.Max(0, Math.Min(1, (h.X - PX) / 794)); Hub.CY = Math.Max(0, Math.Min(1, (h.Y - PY) / 291)); return; }
-        HKey k; int s; At(In(e), out k, out s); bool moved = k != Over || s != OverSide; Over = k; OverSide = s; Cursor = s >= 0 || k != null && !(Flat && Locked(k)) ? Cursors.Hand : Cursors.Arrow;
+        HKey k; int s; At(In(e), out k, out s); bool moved = k != Over || s != OverSide; if (k != Over) ShowTip(k); Over = k; OverSide = s; Cursor = s >= 0 || k != null && !(Flat && Locked(k)) ? Cursors.Hand : Cursors.Arrow;
         if (moved && (!Flat || Mark != null) && (k != null || s >= 0) && Touch != null && (e.LeftButton == MouseButtonState.Pressed || e.RightButton == MouseButtonState.Pressed)) Touch(k, s, e.RightButton == MouseButtonState.Pressed);
     }
-    protected override void OnMouseLeave(MouseEventArgs e) { Over = null; OverSide = -1; }
-    protected override void OnMouseDown(MouseButtonEventArgs e) { if (Hub != null && e.ChangedButton == MouseButton.Left && (In(e) - HubAt()).Length < 18) { hub = true; CaptureMouse(); return; } HKey k; int s; At(In(e), out k, out s); if ((k != null || s >= 0) && Touch != null) Touch(k, s, e.ChangedButton == MouseButton.Right); }
+    protected override void OnMouseLeave(MouseEventArgs e) { HideTip(); Over = null; OverSide = -1; }
+    protected override void OnMouseDown(MouseButtonEventArgs e) { HideTip(); if (Hub != null && e.ChangedButton == MouseButton.Left && (In(e) - HubAt()).Length < 18) { hub = true; CaptureMouse(); return; } HKey k; int s; At(In(e), out k, out s); if ((k != null || s >= 0) && Touch != null) Touch(k, s, e.ChangedButton == MouseButton.Right); }
     protected override void OnMouseUp(MouseButtonEventArgs e) { if (!hub) return; hub = false; ReleaseMouseCapture(); if (HubDone != null) HubDone(); }
 }

@@ -128,7 +128,7 @@ public partial class Main : Window {
     Layer PaintLayer() { var l = Filling ? chosen : P.Layers.LastOrDefault(x => x.Kind == "static" && x.Bare); if (l == null) { l = Layer.Make("static"); l.Bare = true; P.Layers.Add(l); } l.On = true; return l; }
     void Touch(HKey k, int s, bool erase) {
         if (tab == Mag) { if (k == null || k.Hid > 1000 || calib != 0) return; if (erase) magSel.Remove(k.Hid.ToString()); else magSel.Add(k.Hid.ToString()); Draw(); return; }
-        if (tab == Keys) { if (k != null && Locked(k, fn)) { Say("Эта клавиша занята самой клавиатурой, менять её нельзя"); return; } if (k != null) { view.Chosen = k; grab = false; Draw(); } return; }
+        if (tab == Keys) { if (k != null && Locked(k, fn)) { Say(Hint(k).Replace("\n", ". ")); return; } if (k != null) { view.Chosen = k; grab = false; Draw(); } return; }
         if (tab == Sides) { if (s < 0) return; lock (gate) { P.Side[s] = erase ? null : brush; if (P.L.Kind != "dots") P.L = Layer.Make("dots"); } Changed(); return; }
         if (tab == Macros) { if (k == null || pickNode == null || k.Hid > 1000) return; pickNode.Keys.Remove(0); if (erase) pickNode.Keys.Remove(k.Hid); else if (!pickNode.Keys.Contains(k.Hid)) pickNode.Keys.Add(k.Hid); Changed(); return; }
         if (k == null) return; var id = k.Hid.ToString();
@@ -215,7 +215,7 @@ public partial class Main : Window {
         Look.Add(profiles, Look.Button("+", () => { var p = new Full { Name = "Пресет " + (data.Profiles.Count + 1), Layers = { new Layer() } }; p.Fix(); lock (gate) { data.Profiles.Add(p); data.Current = data.Profiles.Count - 1; } Top(); Changed(); }), 0, 0, 0, 5).ToolTip = "Новый пресет"; DrawPreset();
         saveB.Visibility = tab == Setup || tab == Events || tab == Scr || tab == Faq ? Visibility.Hidden : Visibility.Visible; Look.Fill(saveB, tab == Light ? nl : tab == Sides ? ns : tab == Mag ? nm : nk); saveB.ToolTip = "Записать эту вкладку в память клавиатуры, только то, что изменилось.\nБудет работать и без программы.";
         if (tab == Macros) CheckPick(); bool paint = tab == Macros && pickNode != null && pickNode.T == "light"; bool board = tab <= Keys || tab == Mag && calib != 1 || paint; boardRow.Height = new GridLength(board ? 1 : 0, GridUnitType.Star); boardRow.MaxHeight = board ? 320 : 0; view.Visibility = board ? Visibility.Visible : Visibility.Collapsed; bool two = tab <= Sides || tab == Macros || tab == Events || tab == Mag && calib == 0; sideCol.Width = new GridLength(tab == Macros || tab == Events ? .72 : two ? 1 : 0, GridUnitType.Star); sideCard.Visibility = two ? Visibility.Visible : Visibility.Collapsed;
-        swatch.Background = Look.B(brush); view.Flat = tab == Keys || tab == Mag; view.Mark = tab == Mag ? MagMark : (Func<HKey, string>)null; view.Chosen = tab == Keys ? view.Chosen ?? Board.Keys[1] : null; view.Binds = tab == Keys ? Set : new Dictionary<string, string>(); view.Picked = tab == Mag ? magSel.ToList() : paint ? pickNode.Keys.Select(h => h.ToString()).ToList() : pick && chosen != null ? chosen.Only : null; view.Hub = tab == Light && chosen != null && chosen.Kind == "wheel" ? chosen : null; guard.Set(P.Play && !Quiet, P.NoWin, P.NoTab, P.NoF4);
+        swatch.Background = Look.B(brush); view.Flat = tab == Keys || tab == Mag; view.Tip = tab == Keys ? Hint : (Func<HKey, string>)null; view.Mark = tab == Mag ? MagMark : (Func<HKey, string>)null; view.Chosen = tab == Keys ? view.Chosen ?? Board.Keys[1] : null; view.Binds = tab == Keys ? Set : new Dictionary<string, string>(); view.Picked = tab == Mag ? magSel.ToList() : paint ? pickNode.Keys.Select(h => h.ToString()).ToList() : pick && chosen != null ? chosen.Only : null; view.Hub = tab == Light && chosen != null && chosen.Kind == "wheel" ? chosen : null; guard.Set(P.Play && !Quiet, P.NoWin, P.NoTab, P.NoF4);
         if (tab == Light) DrawLight(); else if (tab == Sides) DrawSides(); else if (tab == Keys) DrawKeys(); else if (tab == Macros) DrawMacros(); else if (tab == Events) DrawEvents(); else if (tab == Mag) DrawMag(); else if (tab == Scr) DrawScreen(); else if (tab == Faq) DrawFaq(); else DrawSetup(); view.InvalidateVisual();
     }
     /// Под пресетами: название, его можно править прямо здесь, и корзина.
@@ -261,6 +261,24 @@ public partial class Main : Window {
     /// Клавиша одного размера, как на схеме.
     static Border Cap(Panel to, string s, bool on, Action go) { var b = Look.Add(to, Look.Button(s, go), 0, 0, 6, 6); b.MinWidth = 46; b.Height = 42; b.Padding = new Thickness(9, 0, 9, 0); var t = (TextBlock)b.Child; t.TextAlignment = TextAlignment.Center; t.TextWrapping = TextWrapping.NoWrap; Look.Mark(b, on); return b; }
     static bool Locked(HKey k, bool fn) { return k.Hid == 1000 || fn && (k.Hid > 2000 || Array.IndexOf(new[] { 10, 13, 14 }, (int)FnFactory.Code(k.Slot)[0]) >= 0); }
+    /// Подсказка к клавише на схеме: чем занята или что на ней стоит. null: обычная клавиша, говорить нечего.
+    string Hint(HKey k) {
+        if (k.Hid == 1000) return "Fn: пока зажата, работает слой Fn\nЗанята самой клавиатурой, менять нельзя"; string id = k.Hid.ToString(), now, name = (fn ? "Fn + " : "") + KeyName(id);
+        if (Locked(k, fn)) return k.Hid > 2000 ? name + "\nНа слое Fn крутилка не меняется" : name + ": " + Bind.Built(FnFactory.Code(k.Slot)) + "\nЗанята самой клавиатурой, менять нельзя"; if (Set.TryGetValue(id, out now)) return name + "  →  " + Means(now);
+        var c = Bind.Str(FnFactory.Code(k.Slot)); return fn && k.Hid < 1000 && c != Bind.Off ? name + ": " + Bind.Name(c) + "\nТак с завода, можно поменять" : null;
+    }
+    /// Назначение словами, у макроса сразу видно, что внутри.
+    string Means(string code) {
+        int u = Bind.MultiIndex(code), m = Bind.MacroIndex(code); Func<int, string> name = i => i >= 0 && i < P.Macros.Count ? "«" + P.Macros[i].Name + "»" : "ничего";
+        if (u >= 0) { if (u >= P.Multi.Count) return "разные макросы"; var x = P.Multi[u]; return "разные макросы\nНажал: " + name(x.Press) + "\nДержу: " + name(x.Hold) + "\nОтпустил: " + name(x.Release); }
+        if (m >= 0) { if (m >= P.Macros.Count) return "макрос, которого уже нет"; var l = new List<string>(); Lines(P.Macros[m].Nodes, "", l); return "макрос " + name(m) + ", " + new[] { "по нажатию", "включить и выключить", "пока держу" }[Math.Min(2, (int)Bind.Code(code)[1])] + (l.Count == 0 ? "\nОн пустой" : "\n" + string.Join("\n", l.Take(6).ToArray()) + (l.Count > 6 ? "\n…и ещё " + (l.Count - 6) : "")); }
+        if (code == Bind.Off) return "отключена, ничего не делает"; var q = Bind.Combos.FirstOrDefault(x => x[2] == code); if (q != null) return q[0] + ", " + q[1].ToLower(); string s = Bind.Name(code), a; if (!P.Acts.TryGetValue(s, out a) || string.IsNullOrEmpty(a)) return s;
+        return s + (a == "next" ? ", следующий профиль" : a == "play" ? ", игровой режим" : a.StartsWith("run:") ? ", открыть " + Path.GetFileName(a.Substring(4)) : a.StartsWith("text:") ? ", напечатать текст" : "");
+    }
+    static void Lines(List<Node> l, string pad, List<string> to) { foreach (var n in l) if (!n.Off) { string s = Sample.Tell(n); to.Add(pad + "• " + (s.Length > 70 ? s.Substring(0, 69) + "…" : s)); Lines(n.Body, pad + "    ", to); } }
+    public string TestHint(string hid, bool onFn) { fn = onFn; Go(Keys); return Hint(Board.All.First(k => k.Hid.ToString() == hid)); }
+    public void HintDemo() { fn = false; P.Macros.Clear(); P.Multi.Clear(); Sample.All.First(x => x.Title.StartsWith("Быстрые")).Put(P); P.Binds["60"] = "9,0,0,0"; P.Binds["61"] = "0,224,6,0"; P.Binds["62"] = Bind.MultiCode(P.AddMulti(new Multi { Press = 0, Release = 0 })); P.Binds["63"] = Bind.Off; P.Binds["64"] = "0,0,104,0"; P.Acts["F13"] = "play"; Changed(); }
+    public void TipShot(string f, string s) { var t = view.TipBox(s); t.Measure(new Size(500, 300)); t.Arrange(new Rect(t.DesiredSize)); t.UpdateLayout(); var r = new RenderTargetBitmap(Math.Max(1, (int)t.ActualWidth), Math.Max(1, (int)t.ActualHeight), 96, 96, PixelFormats.Pbgra32); r.Render(t); var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(r)); using (var z = File.Create(f)) e.Save(z); }
     void DrawKeys() {
         view.Locked = k => Locked(k, fn); if (Locked(view.Chosen, fn)) view.Chosen = Board.Keys.First(k => k.Hid == 58);
         // слева то, что уже назначено на этом слое
