@@ -3,13 +3,15 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
 public class Key {
-    public int Hid, Led, Slot; public string Name; public double X, Y, W, H;
-    public Key(int hid, int led, int slot, string name, double x, double y, double w, double h) { Hid = hid; Led = led; Slot = slot; Name = name; X = x; Y = y; W = w; H = h; }
+    public int Hid, Led; readonly int slot; public string Name; public double X, Y, W, H;
+    public Key(int hid, int led, int slot, string name, double x, double y, double w, double h) { Hid = hid; Led = led; this.slot = slot; Name = name; X = x; Y = y; W = w; H = h; }
+    public int Slot { get { return Board.Mag ? MagBoard.Slots[Hid] : slot; } }
     public double CX { get { return (X + W / 2) / 794; } }
     public double CY { get { return (Y + H / 2) / 291; } }
 }
@@ -59,19 +61,83 @@ public class UsbKeyboard : IMemory {
     [DllImport("setupapi.dll")] static extern bool SetupDiEnumDeviceInterfaces(IntPtr h, IntPtr d, ref Guid g, int i, ref Iface x);
     [DllImport("setupapi.dll", CharSet = CharSet.Unicode)] static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr h, ref Iface x, IntPtr p, int n, out int need, IntPtr d);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern SafeFileHandle CreateFile(string n, uint a, int s, IntPtr q, int c, int f, IntPtr t);
-    readonly SafeFileHandle h;
-    UsbKeyboard(SafeFileHandle x) { h = x; }
-    public string Name { get { return "Skyfall 80 WL, по кабелю"; } }
-    public bool Send(byte[] r) { return HidD_SetFeature(h, r, 65); }
-    public byte[] Ask(params byte[] c) {
-        if (c[0] < 0x80 || c[0] > 0x97) throw new ArgumentException("не команда чтения"); byte[] old = null;
-        for (int t = 0; t < 8; t++) { Thread.Sleep(12); if (!Send(Memory.Pack(c, null, false))) break; Thread.Sleep(12); var a = new byte[65]; if (!HidD_GetFeature(h, a, 65)) break; bool same = old != null; for (int i = 0; same && i < 65; i++) same = a[i] == old[i]; if (same) { var o = new byte[64]; Array.Copy(a, 1, o, 0, 64); return o; } old = a; }
-        throw new System.IO.IOException("клавиатура не отвечает");
+    readonly SafeFileHandle h; public int Id; public bool Lives; readonly Func<byte[], bool> put; readonly Func<byte[]> take;
+    /// Без провода говорим с донглом: он передаёт команды клавиатуре и сам отвечает, можно ли слать и готов ли ответ.
+    public readonly bool Air; public int Battery; byte[] state = new byte[64]; public static int Pause = 1; [DllImport("winmm.dll")] public static extern int timeBeginPeriod(int ms); [DllImport("winmm.dll")] public static extern int timeEndPeriod(int ms);
+    UsbKeyboard(SafeFileHandle x, bool air) { h = x; Air = air; put = r => HidD_SetFeature(h, r, 65); take = () => { var a = new byte[65]; return HidD_GetFeature(h, a, 65) ? a : null; }; }
+    public UsbKeyboard(Func<byte[], bool> set, Func<byte[]> get, bool air) { put = set; take = get; Air = air; }
+    public string Name { get { return Board.Title + (Air ? ", без провода" : ", по кабелю"); } }
+    static byte[] Short(byte a, byte b) { var r = new byte[65]; r[1] = a; r[2] = b; return r; }
+    /// Состояние донгла: 1 ответ готов, 2 заряд, 4 ноль значит клавиатура на связи, 6 можно слать.
+    bool State() { if (!put(Short(0xF7, 0))) return false; var a = take(); if (a == null) return false; state = a; Battery = a[2]; return true; }
+    public bool Online { get { return State() && state[4] == 0; } }
+    bool Wait(int at, int ms) { var w = System.Diagnostics.Stopwatch.StartNew(); do { if (State() && state[4] == 0 && state[at] == 1) return true; } while (w.ElapsedMilliseconds < ms); return false; }
+    public bool Send(byte[] r) { return Air ? Wait(6, 400) && put(r) : put(r); }
+    /// Один ответ без проверки повтором: для того, что всё время меняется.
+    public byte[] Peek(params byte[] c) { if (c[0] != 0xE5 || Air) throw new ArgumentException("не команда чтения"); Thread.Sleep(2); if (!Send(Memory.Pack(c, null, false))) throw new System.IO.IOException("клавиатура не отвечает"); Thread.Sleep(3); var a = take(); if (a == null) throw new System.IO.IOException("клавиатура не отвечает"); var o = new byte[64]; Array.Copy(a, 1, o, 0, 64); return o; }
+    /// Подготовка места на экране: посылается ровно один раз за вызов, повторять её как чтение нельзя.
+    public byte[] Once(byte[] d) { if (Air || !Board.Mag || d[1] != 0xA5) throw new ArgumentException("не подготовка экрана"); Thread.Sleep(10); if (!Send(d)) throw new System.IO.IOException("клавиатура не отвечает"); Thread.Sleep(100); var a = take(); if (a == null) throw new System.IO.IOException("клавиатура не отвечает"); return a.Skip(1).ToArray(); }
+    /// Ответы этих команд начинаются с их же номера, остальные присылают голые данные.
+    static bool Echo(byte c) { return c < 0x8A || c == 0x8F || c == 0xE6; }
+    byte[] Answer(byte[] c) {
+        if (!Air) { Thread.Sleep(12); if (!Send(Memory.Pack(c, null, false))) return null; Thread.Sleep(12); return take(); }
+        put(Short(0xF6, 10)); Thread.Sleep(5 * Pause); if (!Send(Memory.Pack(c, null, false)) || !Wait(1, 600)) return null; var was = state; put(Short(0xFC, 0)); Thread.Sleep(10 * Pause); var a = take(); return a == null || a.SequenceEqual(was) || Echo(c[0]) && a[1] != c[0] ? new byte[0] : a;
     }
-    public void Close() { h.Close(); }
+    /// Ответ принимаем, только если он пришёл одинаковым два раза подряд.
+    public byte[] Ask(params byte[] c) {
+        if ((c[0] < 0x80 || c[0] > 0x97) && !(Board.Mag && (c[0] == 0xE5 || c[0] == 0xE6 || c[0] == 0xBC))) throw new ArgumentException("не команда чтения"); byte[] old = null;
+        for (int t = 0; t < (Air ? 12 : 8); t++) { var a = Answer(c); if (a == null) break; if (a.Length == 0) continue; if (old != null && a.SequenceEqual(old)) { var o = new byte[64]; Array.Copy(a, 1, o, 0, 64); return o; } old = a; }
+        throw new System.IO.IOException(Air ? "клавиатура не отвечает через донгл" : "клавиатура не отвечает");
+    }
 
-    /// Находит клавиатуру и спрашивает, умеет ли она живые цвета. Иначе null.
-    public static UsbKeyboard Find() {
+    // ---- живые цвета без провода
+    readonly byte[][] shown = new byte[7][]; readonly double[] sentAt = new double[7];
+    /// Какие части ушли в последний раз.
+    public readonly List<int> Rows = new List<int>();
+    /// Отправить одну часть картинки, ту, что сильнее всех отличается от показанной и дольше ждёт. В посылке стоит отметка «показывай»: без неё клавиатура новое не покажет (проверено глазами на настоящей).
+    /// Так нажатие не ждёт, пока уйдёт устаревший кадр. Мелкие шаги затухания копятся, чтобы не забивать канал. Если всё показано, изредка повторяет старое на случай потери. Возвращает, сколько посылок ушло.
+    public int Step(List<byte[]> now, double at) {
+        Rows.Clear(); var score = new double[7]; bool first = shown.Any(x => x == null);
+        for (int i = 0; i < 7; i++) {
+            double wait = at - sentAt[i]; if (shown[i] == null) { score[i] = 1e9 - i; continue; } int diff = 0, peak = 0; for (int q = 9; q < 65; q++) { int x = Math.Abs(now[i][q] - shown[i][q]); diff += x; peak = Math.Max(peak, x); }
+            score[i] = diff == 0 ? wait > 3 ? .001 * wait : 0 : peak < 48 && wait < .25 ? 0 : diff * (1 + 8 * wait);
+        }
+        var order = Enumerable.Range(0, 7).Where(i => score[i] > 0).OrderByDescending(i => score[i]).ToList(); if (order.Count == 0) return 0;
+        foreach (int i in order.Take(first ? 7 : 1)) Put(now, i, at); return Rows.Count;
+    }
+    /// Та же посылка, но клавиатура покажет её сразу.
+    public static byte[] Showing(byte[] d) { var o = (byte[])d.Clone(); o[5] = 1; int sum = 0; for (int i = 1; i < 8; i++) sum += o[i]; o[8] = (byte)(255 - (sum & 255)); return o; }
+    void Put(List<byte[]> now, int i, double at) { var d = Showing(now[i]); if (!Send(d) && !Send(d)) throw new System.IO.IOException(State() && state[4] != 0 ? "Клавиатура уснула" : "связь через донгл прервалась"); shown[i] = now[i]; sentAt[i] = at; Rows.Add(i); }
+    public void Close() { if (h != null) h.Close(); }
+
+    public const string Wl = "pid_1813", Mag = "pid_1803"; public static volatile int Stranger; public static volatile bool Both, Asleep;
+    /// Донглы HATOR: у обычных клавиатур и у магнитных. Какая клавиатура за донглом, узнаём по её номеру.
+    static readonly string[] Sticks = { "pid_1807", "pid_1804", "pid_1810" }; static readonly int[] KnownWl = { 2759, 3045 };
+    public static bool Cable { get { return Paths().Any(x => x.Contains(Wl) || x.Contains(Mag)); } }
+    /// Находит клавиатуру и спрашивает номер модели. first: какую взять, если подключены обе. Незнакомую магнитную не трогает, только запоминает её номер.
+    public static UsbKeyboard Find(bool first = false) {
+        var all = Paths(); bool wl = all.Any(x => x.Contains(Wl)), mag = all.Any(x => x.Contains(Mag)); Both = wl && mag; Stranger = 0; Asleep = false;
+        foreach (var path in all.Where(x => x.Contains(Wl) || x.Contains(Mag)).OrderBy(x => x.Contains(Mag) == first ? 0 : 1)) {
+            var f = CreateFile(path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (f.IsInvalid) continue;
+            for (int t = 0; t < 12; t++) {
+                var q = new byte[65]; q[1] = 0x8F; q[8] = 255 - 0x8F; Thread.Sleep(12); if (!HidD_SetFeature(f, q, 65)) break; Thread.Sleep(12);
+                var a = new byte[65]; if (!HidD_GetFeature(f, a, 65) || a[1] != 0x8F) continue; int id = a[2] | a[3] << 8 | a[4] << 16 | a[5] << 24; bool lives = a[12] == 1;
+                if (path.Contains(Mag)) { if (Board.KnownMag(id)) return new UsbKeyboard(f, false) { Id = id, Lives = lives }; Stranger = id; break; } if (lives) return new UsbKeyboard(f, false) { Id = id, Lives = true };
+            }
+            f.Close();
+        }
+        if (!wl && !mag) foreach (var path in all.Where(x => Sticks.Any(x.Contains))) {
+            var f = CreateFile(path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (f.IsInvalid) continue; var k = new UsbKeyboard(f, true); if (k.Meet()) return k; f.Close();
+        }
+        return null;
+    }
+    /// Познакомиться с клавиатурой за донглом. false: спит, выключена или незнакомая.
+    public bool Meet() {
+        if (!Online) { Asleep = true; return false; } byte[] a; try { a = Ask(0x8F); } catch (System.IO.IOException) { Asleep = true; return false; }
+        Id = a[1] | a[2] << 8 | a[3] << 16 | a[4] << 24; Lives = a[11] == 1; if (Board.KnownMag(Id) || Array.IndexOf(KnownWl, Id) >= 0) return true; Stranger = Id; return false;
+    }
+    static List<string> Paths() {
+        var found = new List<string>();
         Guid g; HidD_GetHidGuid(out g); var s = SetupDiGetClassDevs(ref g, IntPtr.Zero, IntPtr.Zero, 0x12);
         try {
             var x = new Iface(); x.cb = Marshal.SizeOf(typeof(Iface));
@@ -80,18 +146,10 @@ public class UsbKeyboard : IMemory {
                 var b = Marshal.AllocHGlobal(n); string path;
                 try { Marshal.WriteInt32(b, IntPtr.Size == 8 ? 8 : 6); if (!SetupDiGetDeviceInterfaceDetail(s, ref x, b, n, out k, IntPtr.Zero)) continue; path = Marshal.PtrToStringUni(new IntPtr(b.ToInt64() + 4)); }
                 finally { Marshal.FreeHGlobal(b); }
-                if (path.ToLowerInvariant().IndexOf("vid_379a&pid_1813&mi_02") < 0) continue;
-                var f = CreateFile(path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
-                if (f.IsInvalid) continue;
-                for (int t = 0; t < 4; t++) {
-                    var q = new byte[65]; q[1] = 0x8F; q[8] = 255 - 0x8F; Thread.Sleep(12);
-                    if (!HidD_SetFeature(f, q, 65)) break; Thread.Sleep(12);
-                    var a = new byte[65]; if (HidD_GetFeature(f, a, 65) && a[1] == 0x8F && a[12] == 1) return new UsbKeyboard(f);
-                }
-                f.Close();
+                path = path.ToLowerInvariant(); if (path.Contains("vid_379a&" + Wl + "&mi_02") || path.Contains("vid_379a&" + Mag + "&mi_02") || Sticks.Any(y => path.Contains("vid_379a&" + y + "&mi_02"))) found.Add(path);
             }
         } finally { SetupDiDestroyDeviceInfoList(s); }
-        return null;
+        return found;
     }
 }
 

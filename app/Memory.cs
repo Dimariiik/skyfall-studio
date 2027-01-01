@@ -6,7 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 
-public interface IMemory : ILink { byte[] Ask(params byte[] cmd); }
+public interface IMemory : ILink { byte[] Ask(params byte[] cmd); byte[] Peek(params byte[] cmd); byte[] Once(byte[] packet); }
 
 public static class Memory {
     /// Команда на 64 байта с нулевым номером отчёта. eighth: контрольная сумма в восьмом байте, как у подсветки.

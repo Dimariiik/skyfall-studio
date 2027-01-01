@@ -16,7 +16,7 @@ public class Node {
     public static readonly string[][] Kinds = {                                         // вид, название, значок, цвет, раздел
         new[]{"key","Нажать","\uE765","#f2c100","Клавиши и мышь"}, new[]{"down","Зажать","\uE74B","#f2c100","Клавиши и мышь"}, new[]{"up","Отпустить","\uE74A","#f2c100","Клавиши и мышь"}, new[]{"wheel","Колесо мыши","\uE962","#58c26a","Клавиши и мышь"}, new[]{"path","Движение мыши","\uE7C2","#58c26a","Клавиши и мышь"}, new[]{"goto","Курсор в точку","\uE81D","#58c26a","Клавиши и мышь"}, new[]{"text","Напечатать текст","\uE8D2","#b98cff","Клавиши и мышь"},
         new[]{"wait","Пауза","\uE916","#6fa8dc","Порядок"}, new[]{"loop","Цикл","\uE8EE","#e05ca0","Порядок"}, new[]{"ifwin","Если открыта программа","\uE8B2","#e05ca0","Порядок"}, new[]{"stop","Остановить макрос","\uE71A","#e5534b","Порядок"},
-        new[]{"run","Открыть программу или файл","\uE8A7","#ff8a3d","Компьютер"}, new[]{"cmd","Команда консоли","\uE756","#ff8a3d","Компьютер"}, new[]{"light","Цвет клавиш","\uE790","#f2c100","Подсветка"}, new[]{"unlight","Вернуть обычный цвет","\uE7A7","#f2c100","Подсветка"}, new[]{"preset","Сменить пресет","\uE8AB","#4fc3c3","Подсветка"} };
+        new[]{"run","Открыть программу или файл","\uE8A7","#ff8a3d","Компьютер"}, new[]{"cmd","Команда консоли","\uE756","#ff8a3d","Компьютер"}, new[]{"light","Цвет клавиш","\uE790","#f2c100","Подсветка"}, new[]{"unlight","Вернуть обычный цвет","\uE7A7","#f2c100","Подсветка"}, new[]{"preset","Сменить пресет","\uE8AB","#4fc3c3","Подсветка"}, new[]{"picture","Картинка на экранчике","\uE7F4","#f2c100","Подсветка"} };
     public static string[] Kind(string t) { return Kinds.FirstOrDefault(k => k[0] == t); }
     public bool Box { get { return T == "loop" || T == "ifwin"; } }
     public static Node Make(string t) { return new Node { T = t, Ms = t == "wait" ? 100 : t == "path" ? 100 : t == "light" ? 400 : 30, N = t == "loop" ? 3 : t == "light" ? 0 : 1, Text = t == "light" ? "#ff0000" : "", Keys = t == "light" ? new List<int> { 0 } : new List<int>() }; }
@@ -26,11 +26,11 @@ public class Node {
     public int[] Hids() { var c = Bind.Code(Code); return c == null || c[0] > 1 ? null : c.Skip(1).Where(x => x != 0).Select(x => (int)x).ToArray(); }
     public static int Count(List<Node> l) { return l.Sum(n => 1 + Count(n.Body)); }
     public bool Good(int depth) {
-        if (Kind(T) == null || depth > 8 || Ms < 0 || Ms > 600000 || Rnd < 0 || Rnd > 600000 || N < -1000 || N > 100000 || Path.Count % 3 != 0 || Path.Count > 30000 || Text.Length > 4000 || Arg.Length > 4000 || !Box && Body.Count > 0 || Keys.Count > 120 || Keys.Any(h => h != 0 && !Board.Keys.Any(k => k.Hid == h))) return false; if (T == "light" && !System.Text.RegularExpressions.Regex.IsMatch(Text, "^#[0-9a-fA-F]{6}$")) return false;
+        if (Kind(T) == null || depth > 8 || Ms < 0 || Ms > 600000 || Rnd < 0 || Rnd > 600000 || N < -1000 || N > 100000 || Path.Count % 3 != 0 || Path.Count > 30000 || Text.Length > 4000 || Arg.Length > 4000 || !Box && Body.Count > 0 || Keys.Count > 120 || Keys.Any(h => h != 0 && !Board.Keys.Any(k => k.Hid == h))) return false; if (T == "picture" && (N < 1 || N > Tft.Places)) return false; if (T == "light" && !System.Text.RegularExpressions.Regex.IsMatch(Text, "^#[0-9a-fA-F]{6}$")) return false;
         if ((T == "key" || T == "down" || T == "up") && (Code == Bind.Off || Bind.MacroIndex(Code) >= 0 || !Bind.Valid(Code))) return false; return Body.All(b => b != null && b.Good(depth + 1));
     }
     /// Запуск программ из чужого файла выключаем: пусть человек сначала посмотрит.
-    public static void Disarm(List<Node> l) { foreach (var n in l) { if (n.T == "run" || n.T == "cmd") n.Off = true; Disarm(n.Body); } }
+    public static void Disarm(List<Node> l) { foreach (var n in l) { if (n.T == "run" || n.T == "cmd" || n.T == "picture") n.Off = true; Disarm(n.Body); } }
 }
 
 public class Macro {
@@ -118,7 +118,7 @@ public class Player {
     [DllImport("winmm.dll")] static extern int timeBeginPeriod(int n); [DllImport("winmm.dll")] static extern int timeEndPeriod(int n);
     class Halt : Exception { }
     readonly ManualResetEvent halt = new ManualResetEvent(false); readonly List<string> held = new List<string>(); readonly Random rnd = new Random(); Thread th;
-    public string Dir = ""; public Action<string> Preset = s => { }, Fail = s => { }; public Func<string> Front = () => ""; public int[] Origin = new int[0]; public Action<int[], Rgb, int> Light = (k, c, ms) => { }; public Action<int[]> Dim = k => { }; readonly List<int[]> lit = new List<int[]>(); public Action<string> Sink;       // Sink: для проверок, вместо настоящих действий
+    public string Dir = ""; public Action<string> Preset = s => { }, Fail = s => { }; public Func<string> Front = () => ""; public int[] Origin = new int[0]; public Action<int[], Rgb, int> Light = (k, c, ms) => { }; public Action<int[]> Dim = k => { }; public Action<string, int> Picture = (f, p) => { }; readonly List<int[]> lit = new List<int[]>(); public Action<string> Sink;       // Sink: для проверок, вместо настоящих действий
     public bool Alive { get { return th != null && th.IsAlive; } }
     public void Stop() { halt.Set(); } public void Join(int ms) { if (th != null) th.Join(ms); }
     /// times: сколько раз, 0: пока не остановят.
@@ -150,6 +150,7 @@ public class Player {
                 case "light": var who = Who(n); if (who != null && who.Length == 0) break; Light(who, Rgb.Parse(n.Text), n.N == 1 ? Math.Max(20, n.Ms) : 0); if (n.N == 0) lit.Add(who); break;
                 case "unlight": Dim(Who(n)); break;
                 case "preset": Preset(n.Text); break;
+                case "picture": if (n.Text.Trim() == "") break; if (Sink != null) { Sink("picture:" + n.Text + ":" + n.N); break; } Picture(n.Text.Trim(), n.N - 1); break;
                 case "stop": throw new Halt();
                 case "run": case "cmd": if (n.Text.Trim() == "") break; if (Sink != null) { Sink(n.T + ":" + n.Text); break; } Launch(n); break;
             }

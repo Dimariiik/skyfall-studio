@@ -39,7 +39,7 @@ public static class More {
     /// leds или side равны null: эту часть не трогать.
     public static int WriteColors(IMemory m, Rgb[] leds, Rgb[] side, int mode, Rgb c, int speed, string dir) {
         int n = 0; var by = new Rgb[126]; if (leds != null) foreach (var k in Board.Keys) by[k.Slot] = leds[k.Led];
-        foreach (var x in new[] { new { Set = (byte)0x0C, Get = (byte)0x8C, C = leds == null ? null : by, Name = "рисунок клавиш" }, new { Set = (byte)0x13, Get = (byte)0x93, C = side, Name = "рисунок полосок" } }) {
+        foreach (var x in new[] { new { Set = (byte)0x0C, Get = (byte)0x8C, C = leds == null ? null : by, Name = "рисунок клавиш" }, new { Set = Board.Mag ? (byte)0x3C : (byte)0x13, Get = Board.Mag ? (byte)0xBC : (byte)0x93, C = side, Name = "рисунок полосок" } }) {
             if (x.C == null) continue; Func<byte[]> read = () => Read(m, 7, p => new byte[] { x.Get, Memory.Slot, 255, p }); var want = x.C.SelectMany(q => new[] { Rgb.Byte(q.R), Rgb.Byte(q.G), Rgb.Byte(q.B) }).ToArray(); var old = read(); Memory.Backup(dir, x.Name, old);
             if (old.Take(want.Length).SequenceEqual(want)) continue;
             foreach (var d in Memory.PicturePackets(x.Set, x.C)) { Put(m, d, x.Name); Thread.Sleep(8); } Thread.Sleep(250); if (!read().Take(want.Length).SequenceEqual(want)) throw new IOException(x.Name + " не записался"); n++;
@@ -66,10 +66,12 @@ public static class Strips {
         return Memory.Pack(new byte[] { 0x08, (byte)mode, (byte)speed, (byte)bright, (byte)kind, r, g, b }, null, true);
     }
     /// «Синхронизация подсветки» HATOR, третий байт настроек: 1 полоски живут сами и слушают свой режим, 0 показывают рисунок по точкам. Остальные настройки не меняем.
-    public static byte[] Alone(byte[] options, bool on) { return Memory.Pack(new byte[] { 0x09, options[1], options[2], (byte)(on ? 1 : 0), options[4], options[5], options[6] }, null, false); }
+    public static byte[] Alone(byte[] options, bool on) { var o = options.Take(7).ToArray(); o[0] = 0x09; o[Flag] = (byte)(on ? 1 : 0); return Memory.Pack(o, null, false); }
+    /// У MAG этот переключатель лежит в шестом байте, а в третьем у неё другое.
+    static int Flag { get { return Board.Mag ? 6 : 3; } }
     /// Довести клавиатуру до нужного вида. mode null: рисунок. Пишет только отличия, возвращает, сколько написал.
     public static int Apply(IMemory k, byte[] mode, string dir) {
-        int n = 0; var opt = k.Ask(0x89); byte alone = (byte)(mode != null ? 1 : 0); if (opt[3] != alone) { Memory.Backup(dir, "настройки", opt); if (!k.Send(Alone(opt, alone == 1))) throw new IOException("полоски не переключились"); Thread.Sleep(60); if (k.Ask(0x89)[3] != alone) throw new IOException("полоски не переключились"); n++; }
+        int n = 0; var opt = k.Ask(0x89); byte alone = (byte)(mode != null ? 1 : 0); if (opt[Flag] != alone) { Memory.Backup(dir, "настройки", opt); if (!k.Send(Alone(opt, alone == 1))) throw new IOException("полоски не переключились"); Thread.Sleep(60); if (k.Ask(0x89)[Flag] != alone) throw new IOException("полоски не переключились"); n++; }
         if (mode == null) return n; var old = k.Ask(0x88); if (!Same(old, mode)) { Memory.Backup(dir, "режим полосок", old); if (!k.Send(mode)) throw new IOException("полоски не приняли режим"); Thread.Sleep(20); n++; } return n;
     }
     public static bool Same(byte[] answer, byte[] want) { return answer.Skip(1).Take(7).SequenceEqual(want.Skip(2).Take(7)); }

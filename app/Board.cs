@@ -83,5 +83,12 @@ new Key(80,117,77,"←",660,249,42,42),
 new Key(81,118,83,"↓",706,249,42,42),
 new Key(79,119,89,"→",752,249,42,42)};    /// Крутилка: влево, вправо, нажатие. Светодиодов у неё нет.
     public static readonly Key[] Knob = { new Key(2001, 0, 102, "Крутилка влево", 0, 0, 0, 0), new Key(2002, 0, 103, "Крутилка вправо", 0, 0, 0, 0), new Key(2003, 0, 104, "Нажатие крутилки", 0, 0, 0, 0) };
+    /// Какая клавиатура подключена: её называет сама клавиатура. Расположение клавиш у обеих одинаковое, места в памяти разные.
+    public static volatile bool Mag, NewMag, BySlot; public static int Id;
+    public static bool KnownMag(int id) { return System.Array.IndexOf(MagBoard.Old, id) >= 0 || System.Array.IndexOf(MagBoard.New, id) >= 0; }
+    public static void Use(int id) { Id = id; NewMag = System.Array.IndexOf(MagBoard.New, id) >= 0; Mag = KnownMag(id); }
+    public static string Title { get { return Mag ? "Skyfall 80 MAG ULTIMA" : "Skyfall 80 WL"; } }
+    /// Порядок живых цветов. Запасной, по местам в памяти, нужен, если у MAG цвета попадут не на те клавиши.
+    public static Rgb[] Order(Rgb[] c) { if (!Mag || !BySlot) return c; var o = new Rgb[c.Length]; foreach (var k in Keys) o[k.Slot] = c[k.Led]; return o; }
     public static readonly Key[] All = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(Keys, Knob));
 }

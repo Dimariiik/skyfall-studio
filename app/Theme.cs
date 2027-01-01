@@ -1,4 +1,4 @@
-// Чёрно-жёлтое оформление: цвета, кнопки, ползунки, полосы прокрутки, поля и схема клавиатуры.
+﻿// Чёрно-жёлтое оформление: цвета, кнопки, ползунки, полосы прокрутки, поля и схема клавиатуры.
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -47,7 +47,7 @@ public static class Theme {
 
 /// Схема клавиатуры. Обычный вид показывает свет, плоский (вкладка «Клавиши») показывает назначения.
 public class BoardView : FrameworkElement {
-    public Rgb[] Leds = new Rgb[Live.Leds], Side = new Rgb[38]; public Dictionary<string, string> Binds = new Dictionary<string, string>(); public HKey Chosen, Over; public List<string> Picked; public int OverSide = -1; public bool Flat; public Func<HKey, bool> Locked = k => false; public Layer Hub; bool hub;
+    public Rgb[] Leds = new Rgb[Live.Leds], Side = new Rgb[38]; public Dictionary<string, string> Binds = new Dictionary<string, string>(); public HKey Chosen, Over; public List<string> Picked; public int OverSide = -1; public bool Flat; public Func<HKey, bool> Locked = k => false; public Func<HKey, string> Mark; public Layer Hub; bool hub;
     public event Action HubDone; public event Action<HKey, int, bool> Touch;              // клавиша, точка полоски, стереть
     const double PX = 46, PY = 26, FullW = 794 + 2 * PX, FullH = 291 + 2 * PY, KX = PX + 773, KY = PY + 29, KR = 25;
     static readonly Typeface Face = new Typeface("Segoe UI"), Bold = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -78,6 +78,10 @@ public class BoardView : FrameworkElement {
         var ink = Rgb.Mix(Leds[k.Led], new Rgb(1, 1, 1), .72); var t = Label(k.Name, Bold, k.Name.Length > 3 && k.W < 60 ? 10.5 : 13.5, new SolidColorBrush(Look.C(ink)), k.W - 4); d.DrawText(t, new Point(r.X + 2, r.Y + (r.Height - 5 - t.Height) / 2));
     }
     void FlatKey(DrawingContext d, HKey k) {
+        if (Mark != null) {
+            var q = KeyRect(k); q.Inflate(-1, -1); bool on = Picked != null && Picked.Contains(k.Hid.ToString()); d.DrawRoundedRectangle(on ? Look.Soft : Cap, on ? new Pen(Look.Hot, 2) : k == Over ? Hov : Thin, q, 7, 7);
+            var n = Label(k.Name == "" ? "Пробел" : k.Name, Bold, k.Name.Length > 3 && k.W < 60 ? 9.5 : 12, Look.Ink, k.W - 5); n.MaxLineCount = 1; d.DrawText(n, new Point(q.X + 1.5, q.Y + 4)); var z = Label(Mark(k), Face, 9.5, Look.Hot, k.W - 3); z.MaxLineCount = 1; d.DrawText(z, new Point(q.X + .5, q.Y + 23)); return;
+        }
         string b; bool own = Binds.TryGetValue(k.Hid.ToString(), out b), off = own && b == Bind.Off, sys = Locked(k); var r = KeyRect(k); r.Inflate(-1, -1); bool pick = k == Chosen;
         d.DrawRoundedRectangle(sys ? Grey : off ? Look.Dark : own ? Look.Hot : Cap, pick ? new Pen(own && !off ? Look.Ink : Look.Hot, 2.5) : k == Over && !sys ? Hov : off ? new Pen(Look.Hot, 1) : Thin, r, 7, 7); var ink = sys ? GreyInk : off ? Look.Hot : own ? Look.Dark : pick ? Look.Hot : Look.Ink;
         if (!own || off) { var t = Label(k.Name, Bold, k.Name.Length > 3 && k.W < 60 ? 10.5 : 13, ink, k.W - 6); d.DrawText(t, new Point(r.X + 2, r.Y + (r.Height - t.Height) / 2)); return; }
@@ -101,7 +105,7 @@ public class BoardView : FrameworkElement {
     protected override void OnMouseMove(MouseEventArgs e) {
         if (hub) { var h = In(e); Hub.CX = Math.Max(0, Math.Min(1, (h.X - PX) / 794)); Hub.CY = Math.Max(0, Math.Min(1, (h.Y - PY) / 291)); return; }
         HKey k; int s; At(In(e), out k, out s); bool moved = k != Over || s != OverSide; Over = k; OverSide = s; Cursor = s >= 0 || k != null && !(Flat && Locked(k)) ? Cursors.Hand : Cursors.Arrow;
-        if (moved && !Flat && (k != null || s >= 0) && Touch != null && (e.LeftButton == MouseButtonState.Pressed || e.RightButton == MouseButtonState.Pressed)) Touch(k, s, e.RightButton == MouseButtonState.Pressed);
+        if (moved && (!Flat || Mark != null) && (k != null || s >= 0) && Touch != null && (e.LeftButton == MouseButtonState.Pressed || e.RightButton == MouseButtonState.Pressed)) Touch(k, s, e.RightButton == MouseButtonState.Pressed);
     }
     protected override void OnMouseLeave(MouseEventArgs e) { Over = null; OverSide = -1; }
     protected override void OnMouseDown(MouseButtonEventArgs e) { if (Hub != null && e.ChangedButton == MouseButton.Left && (In(e) - HubAt()).Length < 18) { hub = true; CaptureMouse(); return; } HKey k; int s; At(In(e), out k, out s); if ((k != null || s >= 0) && Touch != null) Touch(k, s, e.ChangedButton == MouseButton.Right); }
