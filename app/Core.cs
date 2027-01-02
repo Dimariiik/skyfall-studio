@@ -119,17 +119,22 @@ public class UsbKeyboard : IMemory {
         var all = Paths(); bool wl = all.Any(x => x.Contains(Wl)), mag = all.Any(x => x.Contains(Mag)); Both = wl && mag; Stranger = 0; Asleep = false;
         foreach (var path in all.Where(x => x.Contains(Wl) || x.Contains(Mag)).OrderBy(x => x.Contains(Mag) == first ? 0 : 1)) {
             var f = CreateFile(path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (f.IsInvalid) continue;
-            for (int t = 0; t < 12; t++) {
-                var q = new byte[65]; q[1] = 0x8F; q[8] = 255 - 0x8F; Thread.Sleep(12); if (!HidD_SetFeature(f, q, 65)) break; Thread.Sleep(12);
-                var a = new byte[65]; if (!HidD_GetFeature(f, a, 65) || a[1] != 0x8F) continue; int id = a[2] | a[3] << 8 | a[4] << 16 | a[5] << 24; bool lives = a[12] == 1;
-                if (path.Contains(Mag)) { if (Board.KnownMag(id)) return new UsbKeyboard(f, false) { Id = id, Lives = lives }; Stranger = id; break; } if (lives) return new UsbKeyboard(f, false) { Id = id, Lives = true };
-            }
+            bool isMag = path.Contains(Mag), lives; int id = Ident(() => { var q = new byte[65]; q[1] = 0x8F; q[8] = 255 - 0x8F; Thread.Sleep(12); if (!HidD_SetFeature(f, q, 65)) return null; Thread.Sleep(12); var a = new byte[65]; return HidD_GetFeature(f, a, 65) ? a : new byte[65]; }, isMag, out lives);
+            if (id > 0) return new UsbKeyboard(f, false) { Id = id, Lives = lives }; if (id < 0) Stranger = -id;
             f.Close();
         }
         if (!wl && !mag) foreach (var path in all.Where(x => Sticks.Any(x.Contains))) {
             var f = CreateFile(path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (f.IsInvalid) continue; var k = new UsbKeyboard(f, true); if (k.Meet()) return k; f.Close();
         }
         return null;
+    }
+    /// Какая это клавиатура и умеет ли она живые цвета. Первые ответы бывают от прошлой команды, поэтому «не умеет» верим только после двенадцати попыток. Меньше нуля: незнакомая магнитная, 0: не ответила.
+    public static int Ident(Func<byte[]> ask, bool mag, out bool lives) {
+        lives = false; int seen = 0, odd = 0, busy = 0; for (int t = 0; t < 12; t++) {
+            var a = ask(); if (a == null) { if (++busy > 4) break; Thread.Sleep(15); continue; } if (a[1] != 0x8F) continue; int id = a[2] | a[3] << 8 | a[4] << 16 | a[5] << 24; bool known = mag ? Board.KnownMag(id) : Array.IndexOf(KnownWl, id) >= 0; if (!known && mag) { odd = id; continue; }
+            if (a[12] == 1) { lives = true; return id; } if (known) seen = id;
+        }
+        return seen != 0 ? seen : -odd;
     }
     /// Познакомиться с клавиатурой за донглом. false: спит, выключена или незнакомая.
     public bool Meet() {

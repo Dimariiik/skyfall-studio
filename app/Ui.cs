@@ -234,6 +234,7 @@ public partial class Main : Window {
             var eye = Small(l.On ? "\uE7B3" : "\uED1A", 36, l.On ? "Слой включён" : "Слой выключен", () => { lock (gate) l.On = !l.On; Changed(); }); ((TextBlock)eye.Child).FontFamily = Icons.Font; ((TextBlock)eye.Child).Foreground = l.On ? Look.Hot : Look.Quiet; row.Children.Add(eye); var b = Look.Button(Title1(l.Kind), () => { Choose(l); Draw(); }); Look.Mark(b, l == chosen); row.Children.Add(b); rows.Add(row);
         }
         if (rows.Count > 1) Drag.Order(rows, (a, b) => { int n = P.Layers.Count - 1; lock (gate) { var l = P.Layers[n - a]; P.Layers.RemoveAt(n - a); P.Layers.Insert(n - b, l); } Changed(); });
+        if (Mute) { var top = Native.Top(P); Look.Add(left, Look.Text("Прошивка этой клавиатуры не принимает живые цвета. " + (top != null ? "После «Сохранить» эффект «" + Title1(top.Kind) + "» нарисует она сама, только один и на всех клавишах." : "После «Сохранить» будет виден неподвижный рисунок. Круги, вспышку, волну, колесо, дыхание, звёзды и смену цветов она умеет сама."), 13, Look.Hot), 0, 6, 0, 4); }
         Note(left, "Добавить слой", 8); foreach (var k in Engine.Kinds) { var id = k[0]; Look.Add(left, Plain("+  " + k[1], () => { var l = Layer.Make(id); if (id == "static") l.Colors[0] = brush; lock (gate) if (id == "static") P.Layers.Insert(0, l); else P.Layers.Add(l); Choose(l); Changed(); })); }
         if (pick) Look.Add(tools, Look.Text(chosen != null && chosen.Kind == "ripple" ? "Води по клавишам, от которых пойдут круги. Правая кнопка убирает" : "Води по клавишам, где нужен этот слой. Правая кнопка убирает", 13, Look.Hot), 0, 0, 0, 4);
         var c = chosen != null && P.Layers.Contains(chosen) ? chosen : null; Colors(mid, c); Head(side, c == null ? "Общее" : Title1(c.Kind));
@@ -564,6 +565,7 @@ public partial class Main : Window {
         if (UsbKeyboard.Both) foreach (var x in new[] { new[] { "WL", "Skyfall 80 WL" }, new[] { "MAG", "Skyfall 80 MAG ULTIMA" } }) { var z = x; Toggle(kb, z[1], data.Model == z[0], () => { if (data.Model == z[0]) return; lock (gate) { Swap(data, z[0]); last = Json(data); } Store(last); wish = z[0]; }); }
         Toggle(kb, "Живые цвета без провода", data.AirLive, () => { data.AirLive = !data.AirLive; Changed(); }).ToolTip = "Через донгл цвета идут медленнее, чем по кабелю, и тратят заряд.\nВыключи, если клавиши печатают с задержкой: останется сохранённая подсветка."; Note(mid, "Без провода нажатия, залипание и раскраска работают быстро, а эффекты на всю клавиатуру идут рядами и не так плавно, как по кабелю. Через минуту без дела цвета перестают идти, чтобы клавиатура могла уснуть.");
         if (Board.Mag) Toggle(kb, "Цвета не на тех клавишах", data.BySlot, () => { data.BySlot = Board.BySlot = !data.BySlot; Changed(); }).ToolTip = "Попробуй, если красишь одну клавишу, а загорается другая";
+        Toggle(kb, "Скопировать сведения", false, Facts).ToolTip = "Модель, прошивка и ошибки связи. Пригодится, если что-то не работает. Личных данных там нет";
         Head(mid, "Программа", 14); var a = Look.Add(mid, new WrapPanel()); if (!Quiet) Toggle(a, "Запускать с Windows", Pc.Auto, () => { Pc.Auto = !Pc.Auto; Draw(); }); Note(mid, "Крестик окна прячет программу к часам, подсветка продолжает работать. Совсем выйти: правой кнопкой по значку. Ctrl+Z отменяет последнее действие."); Note(mid, "Обрывов связи с клавиатурой с момента запуска: " + breaks, 6);
     }
     /// Номера макросов после удалённого сдвигаются, назначения сдвигаются вместе с ними.
@@ -593,7 +595,7 @@ public partial class Main : Window {
         foreach (int h in new[] { a, b }) { var v = now(h).Copy(); v.Pair = !on ? 0 : h == a ? b : a; all[h.ToString()] = v; }
     }
     void SetPair(int a, int b, bool on) { lock (gate) Pair(P.Mag, h => Mk(Board.Keys.First(k => k.Hid == h)), a, b, on); Changed(); }
-    void MagRead() { jobs.Enqueue(() => { var m = Magnets.Read(link); int r = Magnets.Rate(link); magNow = m; magRate = r; Dispatcher.BeginInvoke(new Action(() => { if (tab == Mag && calib == 0) Draw(); })); }); }
+    void MagRead() { jobs.Enqueue(() => Soft("Магниты не прочитались", () => { var m = Magnets.Read(link); int r = Magnets.Rate(link); magNow = m; magRate = r; Dispatcher.BeginInvoke(new Action(() => { if (tab == Mag && calib == 0) Draw(); })); })); }
     void Select(params int[] h) { magSel.Clear(); foreach (int x in h) magSel.Add(x.ToString()); Draw(); }
     void DrawMag() {
         if (calib != 0) {
@@ -691,8 +693,23 @@ public partial class Main : Window {
     void SendAll() {
         if (link == null) { Say("Не сохранено: клавиатура не на связи"); return; } if (rec != null) { Say("Сначала останови запись макроса"); return; }
         if (calib != 0) { Say("Сначала закончи калибровку"); return; } int t = tab; var state = t == Light ? LightState() : t == Sides ? SideState() : t == Mag ? MagState() : KeysState(); var p = Js().Deserialize<Full>(Json(P)); Say("Сохраняю, не отключай клавиатуру…");
-        jobs.Enqueue(() => { int n; try { n = t == Light ? StoreLight(link, p, CopyDir) : t == Sides ? StoreSides(link, p, CopyDir) : t == Mag ? Magnets.Store(link, p.Mag, CopyDir) : StoreKeys(link, p, CopyDir); if (t == Mag) magNow = Magnets.Read(link); } catch (IOException e) { throw new IOException("Не сохранено: " + e.Message); }
+        jobs.Enqueue(() => { int n; try { n = t == Light ? (Mute && Native.Top(p) != null ? Native.Store(link, p, CopyDir) : StoreLight(link, p, CopyDir)) : t == Sides ? StoreSides(link, p, CopyDir) : t == Mag ? Magnets.Store(link, p.Mag, CopyDir) : StoreKeys(link, p, CopyDir); if (t == Mag) magNow = Magnets.Read(link); } catch (IOException e) { throw new IOException("Не сохранено: " + e.Message); }
             Say(n == 0 ? "В клавиатуре уже так, ничего не писал" : t == Sides ? "Полоски сохранены" : t == Light ? "Подсветка сохранена" : t == Mag ? "Магниты сохранены, клавиш: " + n : "Клавиши и макросы сохранены, изменений: " + n); Dispatcher.BeginInvoke(new Action(() => { if (t == Light) data.WrittenLight = state; else if (t == Sides) data.WrittenSide = state; else if (t == Mag) data.WrittenMag = state; else { data.WrittenKeys = state; data.KeysId = p.Id; } last = Json(data); Store(last); Draw(); })); });
+    }
+    /// Прошивка клавиатуры не принимает живые цвета.
+    bool Mute { get { var u = link as UsbKeyboard; return u != null && !u.Lives; } }
+    readonly List<string> faults = new List<string>(); void Fault(string s) { lock (faults) { faults.Add(DateTime.Now.ToString("HH:mm:ss  ") + s); if (faults.Count > 30) faults.RemoveAt(0); } }
+    /// Дополнительное действие, без которого можно жить. Если клавиатура на связи, его неудача не должна рвать связь и гасить живые цвета.
+    void Soft(string what, Action a) { try { a(); } catch (IOException e) { Fault(what + ": " + e.Message); link.Ask(0x8F); Say(what + ": " + e.Message); } }
+    /// Всё, что нужно знать о клавиатуре, которой нет под рукой. Ничего в неё не пишет.
+    void Facts() {
+        Action go = () => {
+            var k = link; var o = new List<string> { "Skyfall Studio, версия " + Version.Number, "Клавиатура: " + (k == null ? "не найдена, незнакомая модель " + UsbKeyboard.Stranger : k.Name), "Модель: " + Board.Id + ", живые цвета: " + (k == null ? "?" : Mute ? "нет" : "да") + ", обрывов: " + breaks + ", порядок цветов: " + (Board.BySlot ? "запасной" : "обычный") };
+            if (k != null) foreach (byte c in new byte[] { 0x8F, 0x87, 0x88, 0x89 }) try { o.Add(c.ToString("X2") + ": " + BitConverter.ToString(k.Ask(c), 0, 20)); } catch (IOException e) { o.Add(c.ToString("X2") + ": " + e.Message); }
+            lock (gate) o.Add("Слои: " + string.Join(", ", P.Layers.Select(l => l.Kind + (l.On ? "" : " выключен")).ToArray())); lock (faults) o.AddRange(faults); string s = string.Join("\r\n", o.ToArray());
+            Dispatcher.BeginInvoke(new Action(() => { if (!Quiet) { try { File.WriteAllText(Path.Combine(dir, "сведения о клавиатуре.txt"), s, Encoding.UTF8); Clipboard.SetText(s); Say("Сведения скопированы, их можно вставить в чат"); } catch (ExternalException) { Say("Сведения в файле «сведения о клавиатуре.txt» рядом с программой"); } catch (IOException e) { Say("Не записалось: " + e.Message); } } }));
+        };
+        if (link == null) go(); else jobs.Enqueue(go);
     }
     /// Кадр в клавиатуру. Одна неудачная посылка ещё не обрыв: повторяем её, иначе клавиатура успеет показать свой эффект.
     public static void SendFrame(ILink k, Rgb[] f) { foreach (var d in Live.Packets(Board.Order(Live.Visible(f)))) for (int t = 1; !k.Send(d); t++) { if (t == 6) throw new IOException("связь прервалась"); Thread.Sleep(3); } }
@@ -701,20 +718,20 @@ public partial class Main : Window {
         byte[] m; lock (gate) m = Strips.Mode(P, colors);
         if (m == null && colors.All(x => x.Hex() == "#000000")) { want = null; return; }                                  // точки не закрашены: полоски не трогаем
         var key = m ?? new byte[0]; if (want == null || !want.SequenceEqual(key)) { want = key; since = now; }
-        if (now - since > .3 && (sent == null || !sent.SequenceEqual(key))) { Strips.Apply(link, m, CopyDir); sent = key; }
+        if (now - since > .3 && (sent == null || !sent.SequenceEqual(key))) { sent = key; Soft("Полоски не настроились", () => Strips.Apply(link, m, CopyDir)); }
     }
     readonly GamePreset auto = new GamePreset();
     void Run() {
         var w = Stopwatch.StartNew(); double last = 0, find = 0, game = 0, lit = 1, fell = -9, since = 0; bool fine = false; byte[] want = null, sent = null;
         while (!stop) {
             double now = w.Elapsed.TotalSeconds, dt = Math.Min(.2, now - last); last = now;
-            if (link == null && now >= find) { find = now + 2; link = Smoke ? new FakeKeyboard() : UsbKeyboard.Find(data.Model == "MAG") as IMemory; var u = link as UsbKeyboard; if (u != null) { Board.Use(u.Id); magNow = null; int id = u.Id; Dispatcher.BeginInvoke(new Action(() => { Model(id); onScreen.Clear(); if (Board.Mag) { MagRead(); if (data.Clock && link is UsbKeyboard && !((UsbKeyboard)link).Air) jobs.Enqueue(() => Tft.Clock(link, DateTime.Now)); } })); } Say(link != null ? Board.Title + " на связи" + (u != null && u.Air ? " без провода, заряд " + u.Battery + "%" : "") + (u != null && !u.Lives ? ", живых цветов нет, работает «Сохранить»" : "") : UsbKeyboard.Stranger != 0 ? "Эту модель HATOR программа пока не знает, номер " + UsbKeyboard.Stranger : UsbKeyboard.Asleep ? "Клавиатура спит или выключена, нажми на ней любую клавишу" : "Подключи клавиатуру кабелем или вставь донгл"); }
+            if (link == null && now >= find) { find = now + 2; link = Smoke ? new FakeKeyboard() : UsbKeyboard.Find(data.Model == "MAG") as IMemory; var u = link as UsbKeyboard; if (u != null) { Board.Use(u.Id); magNow = null; int id = u.Id; Dispatcher.BeginInvoke(new Action(() => { Model(id); onScreen.Clear(); if (Board.Mag) { MagRead(); if (data.Clock && link is UsbKeyboard && !((UsbKeyboard)link).Air) jobs.Enqueue(() => Soft("Часы на экранчике не настроились", () => Tft.Clock(link, DateTime.Now))); } })); } Say(link != null ? Board.Title + " на связи" + (u != null && u.Air ? " без провода, заряд " + u.Battery + "%" : "") + (u != null && !u.Lives ? ". Живых цветов нет, эффект появится после «Сохранить»" : "") : UsbKeyboard.Stranger != 0 ? "Эту модель HATOR программа пока не знает, номер " + UsbKeyboard.Stranger : UsbKeyboard.Asleep ? "Клавиатура спит или выключена, нажми на ней любую клавишу" : "Подключи клавиатуру кабелем или вставь донгл"); }
             var air = link as UsbKeyboard; if (air != null && !air.Air) air = null; if (air != null && now >= find) { find = now + 2; if (UsbKeyboard.Cable) { air.Close(); link = null; sent = null; find = now; continue; } }      // воткнули кабель: переходим на него
             if (wish != null && link is UsbKeyboard && calib == 0) { ((UsbKeyboard)link).Close(); link = null; sent = null; find = now; wish = null; continue; }
             if (now > game) { game = now + 1; var g = Front(); string go; lock (gate) go = auto.Next(data.Profiles.Select(p => new[] { p.Id, p.Game }).ToList(), P.Id, g, now); if (go != null) Dispatcher.BeginInvoke(new Action(() => { int i = data.Profiles.FindIndex(p => p.Id == go); if (rec == null && i >= 0) Switch(i); })); }
             Rgb[] f, s; lock (gate) { f = engine.Frame(P, dt, true); s = SideColors(P, engine); }
             bool dark = data.Dark && screenOff || data.Idle > 0 && Pc.Idle() > data.Idle * 60; lit = Math.Max(0, Math.Min(1, lit + (dark ? -dt : dt * 3))); if (lit < 1) for (int i = 0; i < f.Length; i++) f[i] = new Rgb(f[i].R * lit, f[i].G * lit, f[i].B * lit); view.Leds = f; view.Side = s;
-            int sentRow = 0; if (link != null) { Action job; try { if (calib != 0) Calibrate(link); else { if (air != null) { if (data.AirLive && air.Lives && Pc.Idle() < 60) sentRow = air.Step(Live.Packets(Board.Order(Live.Visible(f))), now); } else if (!(link is UsbKeyboard) || ((UsbKeyboard)link).Lives) SendFrame(link, f); Side(now, s, ref want, ref sent, ref since); } while (jobs.TryDequeue(out job)) job(); } catch (IOException e) { Say(e.Message); breaks++; if (calib != 0) { calib = 0; Dispatcher.BeginInvoke(new Action(Draw)); } ((UsbKeyboard)link).Close(); link = null; sent = null; find = now - fell > 5 ? now : now + 2; fell = now; } }   // первый обрыв: сразу обратно
+            int sentRow = 0; if (link != null) { Action job; try { if (calib != 0) Calibrate(link); else { if (air != null) { if (data.AirLive && air.Lives && Pc.Idle() < 60) sentRow = air.Step(Live.Packets(Board.Order(Live.Visible(f))), now); } else if (!(link is UsbKeyboard) || ((UsbKeyboard)link).Lives) SendFrame(link, f); Side(now, s, ref want, ref sent, ref since); } while (jobs.TryDequeue(out job)) job(); } catch (IOException e) { Fault(e.Message); Say(e.Message); breaks++; if (calib != 0) { calib = 0; Dispatcher.BeginInvoke(new Action(Draw)); } ((UsbKeyboard)link).Close(); link = null; sent = null; find = now - fell > 5 ? now : now + 2; fell = now; } }   // первый обрыв: сразу обратно
             if (fine != (link is UsbKeyboard && ((UsbKeyboard)link).Air)) { fine = !fine; if (fine) UsbKeyboard.timeBeginPeriod(1); else UsbKeyboard.timeEndPeriod(1); }      // без провода важна каждая миллисекунда, паузы должны быть точными
             if (fine) { if (sentRow == 0) Thread.Sleep(8); } else Thread.Sleep((int)Math.Max(1, 33 - (w.Elapsed.TotalSeconds - now) * 1000));
         }

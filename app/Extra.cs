@@ -50,6 +50,21 @@ public static class More {
     }
 }
 
+/// Эффекты, которые клавиатура рисует сама. Нужны, когда её прошивка не принимает живые цвета. Номера и порядок байтов как в программе HATOR.
+public static class Native {
+    static readonly Dictionary<string, int> Modes = new Dictionary<string, int> { { "breath", 2 }, { "spectrum", 3 }, { "wave", 4 }, { "ripple", 5 }, { "stars", 6 }, { "press", 8 }, { "wheel", 15 } };
+    /// Верхний включённый слой, который клавиатура умеет сама. null: такого нет, остаётся рисунок.
+    public static Layer Top(Profile p) { return p.Layers.LastOrDefault(l => l.On && l.Opacity >= .03 && Modes.ContainsKey(l.Kind)); }
+    public static byte[] Mode(Profile p) {
+        var l = Top(p); if (l == null) return null; int bright = Math.Max(1, (int)Math.Round(l.Opacity * p.Bright * 4)), option = l.Kind == "wave" ? l.Dir : l.Kind == "wheel" ? 1 - Math.Min(1, l.Dir) : 0; bool rainbow = l.Random || l.Colors.Count != 1; var c = Rgb.Parse(l.Colors[0]);
+        byte r = Rgb.Byte(c.R), g = Rgb.Byte(c.G), b = Rgb.Byte(c.B); if (r == 255 && g == 255 && b == 255) { r = 250; b = 250; }
+        return Memory.Pack(new byte[] { 0x07, (byte)Modes[l.Kind], (byte)(4 - Math.Round(l.Speed * 4)), (byte)bright, (byte)(option << 4 | (rainbow ? 8 : 7)), r, g, b }, null, true);
+    }
+    public static int Store(IMemory m, Profile p, string dir) {
+        var want = Mode(p); var old = m.Ask(0x87); if (Strips.Same(old, want)) return 0; Memory.Backup(dir, "подсветка", old); if (!m.Send(want)) throw new IOException("клавиатура не приняла эффект"); Thread.Sleep(150); if (!Strips.Same(m.Ask(0x87), want)) throw new IOException("эффект не записался"); return 1;
+    }
+}
+
 /// Боковые полоски живьём. У клавиатуры на обе один режим, цвет и скорость; рисунок по точкам виден, только когда программа закрыта.
 public static class Strips {
     public static bool Picture(Layer l) { return l.Kind == "dots" || l.Kind == "grad"; }
